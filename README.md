@@ -1,5 +1,7 @@
 # TunzaSiri: share the proof, not your whole statement
 
+**Live:** https://tunzasiri.web.app · demo with synthetic data: https://tunzasiri.web.app/?demo
+
 **TunzaSiri** ("keep the secret" in Swahili) turns an M-Pesa statement or a pile of confirmation SMS into a **minimal, verified proof** for one specific requester: a landlord, a lender or SACCO, an employer, or anyone else. It never hands over the statement itself.
 
 In Kenya, renting a flat, joining a SACCO, taking a loan or negotiating a job offer routinely means sending **six months of your full M-Pesa statement**. That statement lists every person you send money to, your clinic visits, your church giving, your betting, your family. The requester needs maybe three numbers. The Data Protection Act 2019 says collection should be minimal, but nothing helps an ordinary person actually do that.
@@ -19,9 +21,13 @@ The fallback order is always **Gemini Nano → opt-in cloud → rules**. The raw
 
 ![proof](docs/2-proof.png)
 
-| Integrity check catches a faked SMS | Recipient checks a proof | Mobile |
-|---|---|---|
-| ![tamper](docs/3-tamper.png) | ![recipient](docs/5-recipient-check.png) | ![mobile](docs/4-mobile.png) |
+| Integrity check catches a faked SMS | Cover note via Firebase AI Logic (cloud sees only the proof) |
+|---|---|
+| ![tamper](docs/3-tamper.png) | ![cover](docs/6-cover-note.png) |
+
+| Recipient checks a proof | Mobile |
+|---|---|
+| ![recipient](docs/5-recipient-check.png) | ![mobile](docs/4-mobile.png) |
 
 ## Why the AI can't lie on your behalf
 LLMs are good at deciding *what* matters to a landlord. They are bad at arithmetic, and a proof has to be right. So TunzaSiri splits the work:
@@ -40,8 +46,8 @@ LLMs are good at deciding *what* matters to a landlord. They are bad at arithmet
   - `ONLY_ON_DEVICE` with `onDeviceParams.promptOptions.responseConstraint`, used for fact selection
   - `PREFER_ON_DEVICE`/`ONLY_ON_DEVICE` with `inCloudParams`, used for the cover note
   - It also uses `generateContentStream` and the real `response.inferenceSource`, which is shown on every result.
-- **App Check** (required by AI Logic): reCAPTCHA v3 / Enterprise, or a debug token for judging builds.
-- **Remote Config:** cloud model, prompt version and privacy default (`remoteconfig.template.json`).
+- **App Check** (enforced for AI Logic): reCAPTCHA Enterprise. A debug token is only read in dev builds via git-ignored `.env.development.local` / `.env.debugtoken.local`, never in the production build.
+- **Remote Config:** cloud model (default `gemini-3.5-flash-lite`, free tier), prompt version and privacy default (`remoteconfig.template.json`).
 - **Anonymous Auth and Firestore:** a hash-only proof registry. `firestore.rules` allows `get` by ID, no `list`, create-only, and only whitelisted fields.
 - **Hosting:** `firebase.json`.
 

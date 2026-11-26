@@ -18,7 +18,8 @@ export const firebaseConfig = {
 };
 const recaptchaKey = pick(env.VITE_RECAPTCHA_ENTERPRISE_KEY, APP_CHECK.recaptchaEnterpriseSiteKey);
 const recaptchaV3 = pick(env.VITE_RECAPTCHA_V3_KEY, APP_CHECK.recaptchaV3SiteKey);
-const debugToken = pick(env.VITE_APPCHECK_DEBUG_TOKEN, APP_CHECK.debugToken);
+// Debug token: dev server or the explicit `--mode debugtoken` build only. Production builds never contain it.
+const debugToken = env.DEV || env.MODE === 'debugtoken' ? pick(env.VITE_APPCHECK_DEBUG_TOKEN, '') : '';
 export const appCheckOn = () => Boolean(recaptchaKey || recaptchaV3 || debugToken);
 export const configured = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId);
 
@@ -40,7 +41,7 @@ export function firebaseApp(): FirebaseApp | undefined {
 
 // Remote Config: tune the cloud model, prompt version and privacy default without shipping a new build.
 export const DEFAULTS = {
-  cloud_model: 'gemini-2.5-flash-lite',
+  cloud_model: 'gemini-3.5-flash-lite',
   prompt_version: 'v1',
   allow_cloud_default: false,
 };

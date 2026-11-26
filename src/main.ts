@@ -2,7 +2,7 @@ import './style.css';
 import { parseAny, type Txn } from './lib/parse';
 import { SAMPLE, SAMPLE_STATEMENT } from './lib/sample';
 import { PRESETS, computeAll, keptPrivate, rulesPick, months, CLAIMS, type ClaimId, type RequesterId, type ClaimValue } from './lib/proof';
-import { checkSentence, markUnconfirmed, identifiers, balanceChain, commit, proofHash, shortHash, verifyExport, type Checked, type Proof } from './lib/verify';
+import { checkSentence, markUnconfirmed, extractNumbers, identifiers, balanceChain, commit, proofHash, shortHash, verifyExport, type Checked, type Proof } from './lib/verify';
 import { configured, appCheckOn, loadFlags, registerProof, lookupProof, DEFAULTS, type Flags } from './lib/firebase';
 import { initModels, warmUp, onDeviceStatus, pickClaims, coverNote, coverTemplate, coverPayload, type Source, type Lang, type CoverInput } from './lib/ai';
 
@@ -228,7 +228,12 @@ async function cover() {
   }
   if (!src) { out.textContent = coverTemplate(i); src = 'rules'; }
   tick(src);
-  $('#noteSrc').innerHTML = `<span class="pill ${PILL[src]}">${LABEL[src]}</span><button class="ghost" id="copyNote">Copy note</button>`;
+  // The note is AI text too: every figure in it must already be on the proof card.
+  const allowed = checked.flatMap((c) => [c.claim.value, ...c.claim.also]);
+  const stray = extractNumbers((out.textContent ?? '').replace(/TS-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}/g, ''))
+    .map((x) => x.n).filter((n) => !allowed.some((a) => Math.abs(n - a) <= Math.max(Math.abs(a) * 0.01, a >= 1000 ? 50 : 0.5)));
+  const fig = stray.length ? `<span class="badge warn">⚠ Check figures: ${stray.join(', ')}</span>` : '<span class="badge ok">✔ Figures match the proof</span>';
+  $('#noteSrc').innerHTML = `<span class="pill ${PILL[src]}">${LABEL[src]}</span>${fig}<button class="ghost" id="copyNote">Copy note</button>`;
   $('#copyNote').onclick = () => navigator.clipboard?.writeText(out.textContent ?? '').then(() => toast('Note copied.'));
 }
 

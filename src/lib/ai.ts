@@ -93,7 +93,7 @@ export async function coverNote(i: CoverInput, onChunk: (t: string) => void): Pr
   const p = coverPayload(i);
   const prompt = `Write a short, polite message (max 120 words) in ${p.language} from a person in Kenya to their ${p.requester}.
 They were asked for a full mobile-money statement. Instead they are sharing a verified summary that covers ${p.period}.
-Explain kindly that the summary is enough to make the decision, list the facts as bullet points exactly as written, mention the proof ID ${p.proofId} so it can be checked, and offer to answer any specific question. No names, no placeholders like [Name], no sign-off name.
+Explain kindly that the summary is enough to make the decision, list the facts as bullet points (translate them into ${p.language} if needed, but keep every number exactly as given), mention the proof ID ${p.proofId} so it can be checked, and offer to answer any specific question. No names, no placeholders like [Name], no sign-off name.
 FACTS:\n${p.facts.map((f) => '- ' + f).join('\n')}`;
   try {
     const res = await coverModel.generateContentStream(prompt);

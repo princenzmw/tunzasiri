@@ -66,7 +66,7 @@ The split is the point of the app.
   - canonical JSON
   - SHA-256 proof ID and salted source commitment
 - **Firebase:**
-  - App Check (reCAPTCHA v3, or a debug token for judging)
+  - App Check with reCAPTCHA Enterprise, enforced for AI Logic (a dev-only debug token for local testing, never in the production build)
   - Remote Config for the cloud model, prompt version and privacy default
   - anonymous Auth and Firestore for a hash-only proof registry: `get` by ID, no `list`, create-only, whitelisted fields
   - Hosting
@@ -101,7 +101,7 @@ On-device AI changes the privacy conversation from "trust our server" to "the da
 - Partnering with landlords' associations and SACCOs to accept TunzaSiri proofs instead of full statements
 
 ## Try it
-- Live: `https://<project-id>.web.app/?demo` (synthetic data)
+- Live: https://tunzasiri.web.app (try https://tunzasiri.web.app/?demo, synthetic data)
 - Repo: `https://github.com/princenzmw/tunzasiri` (Apache-2.0)
 
 *M-PESA is a trademark of Safaricom PLC. TunzaSiri is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Safaricom PLC. All demo data is synthetic.*

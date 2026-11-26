@@ -17,7 +17,10 @@ export const FIREBASE_CONFIG = {
 };
 
 export const APP_CHECK = {
-  recaptchaV3SiteKey: '',          // simplest: free reCAPTCHA v3 key (google.com/recaptcha/admin)
-  recaptchaEnterpriseSiteKey: '',  // or reCAPTCHA Enterprise
-  debugToken: '',
+  // reCAPTCHA Enterprise (Fraud Defense) site key: a public identifier, safe to commit.
+  recaptchaEnterpriseSiteKey: '6Lfa9zMuAAAAAEs_0WWzdL8xcHH-y07UgWD0gJwH',
+  // Legacy option, only if you register a plain reCAPTCHA v3 provider instead.
+  recaptchaV3SiteKey: '',
+  // NEVER put the App Check debug token here. Use VITE_APPCHECK_DEBUG_TOKEN in .env.local (git-ignored);
+  // it is only read in dev builds and in `vite build --mode debugtoken`, never in the production build.
 };

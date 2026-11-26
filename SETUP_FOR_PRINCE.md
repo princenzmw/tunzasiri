@@ -2,42 +2,16 @@
 
 Deadline: **#BuildHybridAI closes Mon Dec 1, 2026 at 01:00 EAT** (Nov 30, 2:00 PM Pacific). The bot has done the code, tests, docs, screenshots and demo script. It has pushed nothing and deployed nothing.
 
-## 0. Easiest path (about 5 minutes of your time)
-Sign in to your Google account once in the bot's browser on the box. The bot then creates the free Firebase project (Spark plan, no card), enables AI Logic (Gemini Developer API), App Check, Anonymous Auth, Firestore and Remote Config, fills `src/firebase.config.ts`, and deploys to Firebase Hosting. Everything it does is reversible, and nothing is published under your name except the hosting URL.
-
-If you'd rather do it yourself, steps 1–4 take about 15 minutes.
-
-## 1. Create the Firebase project (free Spark plan, no card)
-1. Open https://console.firebase.google.com and sign in.
-2. **Create a project**, name it `tunzasiri`, turn Google Analytics off, then click Create.
-3. In the left menu, open **AI Logic** → **Get started**, choose **Gemini Developer API** (free, no billing) and Enable.
-4. Open **Project settings** (gear) → *Your apps* → **Web** (`</>`). Use the nickname `tunzasiri-web`, tick **Also set up Firebase Hosting**, and click Register app.
-5. Copy the `firebaseConfig` block it shows.
-
-## 2. App Check
-1. Go to **App Check** → *Apps* → `tunzasiri-web` → **reCAPTCHA v3**.
-2. Get a key at https://www.google.com/recaptcha/admin/create, choosing *Score based (v3)*.
-   - Domains: `localhost`, `tunzasiri-XXXX.web.app`, `tunzasiri-XXXX.firebaseapp.com`.
-   - Paste the **secret** key into Firebase App Check and Save. Keep the **site** key for step 4.
-3. In App Check → `tunzasiri-web` → ⋮ → **Manage debug tokens**, add one named `judging` and copy it.
-
-## 3. Also enable (about 1 minute each)
-- **Authentication** → Sign-in method → **Anonymous** → Enable.
-- **Firestore Database** → Create database → production mode → any region. The bot deploys `firestore.rules` (a hash-only proof registry).
-- **Remote Config**: optional. The app has safe defaults (`remoteconfig.template.json`).
-
-## 4. Send the bot these values (public identifiers, not passwords)
-```
-apiKey: ...
-authDomain: ...
-projectId: ...
-storageBucket: ...
-messagingSenderId: ...
-appId: ...
-recaptchaV3SiteKey: ...
-debugToken: ...
-```
-Never send the reCAPTCHA **secret** key.
+## Done by the bot (Nov 26)
+- Firebase project `tunzasiri` on the free Spark plan, with no billing. It has AI Logic (Gemini Developer API), Anonymous Auth, Firestore (eur3) and Hosting.
+- App Check uses reCAPTCHA Enterprise and is enforced for AI Logic. The debug token is kept out of git and out of the public build.
+- The site is live at **https://tunzasiri.web.app**. Try the demo at https://tunzasiri.web.app/?demo
+- Tested end to end on the live site:
+  - the PDF statement loads
+  - the proof is built
+  - the proof ID is registered in Firestore
+  - the recipient check shows Authentic, and an edited file shows Not valid
+  - the cloud cover note works through Firebase AI Logic (`gemini-3.5-flash-lite`)
 
 ## 5. Gemini Nano on your laptop (for the demo recording)
 The bot's computer can't run Gemini Nano: it has no GPU, and its Chrome reports "the enterprise policy disables the feature". So the on-device part must be recorded on your EliteBook.
