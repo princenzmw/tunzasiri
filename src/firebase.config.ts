@@ -8,12 +8,12 @@
  * Any VITE_FIREBASE_* / VITE_APPCHECK_* / VITE_RECAPTCHA_* variable in .env overrides these values.
  */
 export const FIREBASE_CONFIG = {
-  apiKey: '',
-  authDomain: '',
-  projectId: '',
-  storageBucket: '',
-  messagingSenderId: '',
-  appId: '',
+  apiKey: 'AIzaSyDJgnLYaaAXhr0K5TDoiV5E7aQevwMwDpI',
+  authDomain: 'tunzasiri.firebaseapp.com',
+  projectId: 'tunzasiri',
+  storageBucket: 'tunzasiri.firebasestorage.app',
+  messagingSenderId: '121461194777',
+  appId: '1:121461194777:web:0f677c0f726eacd405ea88',
 };
 
 export const APP_CHECK = {
