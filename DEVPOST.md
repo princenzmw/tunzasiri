@@ -1,77 +1,107 @@
-# Devpost submission: Hesabu
+# Devpost submission: TunzaSiri
 
-**Project name:** Hesabu
-**Tagline:** A private M-Pesa money coach. Gemini Nano reads your money on your device, and the cloud only sees rounded totals.
+> Prince: check the ✏️ lines (personal story) before pasting. Everything else is ready to paste as-is.
+
+**Project name:** TunzaSiri
+**Tagline:** Share the proof, not your whole statement. On-device Gemini Nano picks what your landlord or lender actually needs, and code verifies every number.
 **Platform:** Web (Chrome)
-**Built with:** Firebase AI Logic (hybrid inference, Gemini Nano + Gemini Developer API), Firebase App Check, Remote Config, Authentication (anonymous), Cloud Firestore, Firebase Hosting, TypeScript, Vite, Vitest, Chrome Prompt API
+**Built with:** Firebase AI Logic (hybrid inference: Gemini Nano on-device + Gemini Developer API), Firebase App Check, Remote Config, Authentication (anonymous), Cloud Firestore, Firebase Hosting, Chrome Prompt API, TypeScript, Vite, Vitest, pdf.js, WebCrypto
 
 ## Inspiration
-In Kenya, money moves by M-Pesa: tens of millions of people pay rent, fares, school fees and family support from their phones, and every transaction arrives as a confirmation SMS. Those messages are the most complete record of a person's finances, yet most people never see them summarised. I'm a data science student in Nairobi, and I watched friends lose track of small, frequent leaks: KES 14 send fees, late-night Bolt rides, KES 500 bets that add up.
+In Kenya, almost every serious money conversation starts with the same request: *"Send me your last six months of M-Pesa statements."* Landlords ask for it before a lease. Digital lenders and SACCOs ask before a loan. Some employers ask before an offer.
 
-Budgeting apps want you to upload those messages to their server. That means handing over your family's names and phone numbers, your paybill accounts and your betting history. Hesabu ("the reckoning" in Swahili) asks: what if the AI came to the data instead?
+That PDF is the most intimate document many of us own. It holds the name and number of everyone we send money to, our clinic and pharmacy visits, our church giving, our betting, and what we send home to family. The landlord needs three facts: do you earn enough, is it steady, and have you paid rent before. They get your whole life.
+
+✏️ *I'm a data-science student in Kenya, and I've had to forward my full statement to rent a room. I wanted to send just the proof instead.*
+
+Kenya's Data Protection Act (2019) already says data collection should be minimal. TunzaSiri ("keep the secret" in Swahili) makes minimal disclosure something one person can do in a minute, on their own phone or laptop.
 
 ## What it does
-- **Paste your M-Pesa SMS** (or load the synthetic demo). A deterministic parser turns received, sent, paybill, till, withdrawal, airtime and reversal messages into transactions, in the browser tab.
-- **Where the money went:** money in and out, M-Pesa fees, late-night spending and a category breakdown.
-- **On-device categorisation:** merchants the keyword rules don't know are categorised by **Gemini Nano on-device**, with a JSON response constraint so the output is always one of Hesabu's categories.
-- **Ask about your money:** "What are my 3 biggest leaks?" is answered by Gemini Nano on-device, streaming, grounded only in your own transactions.
-- **4-week plan:** a concrete savings plan with KES targets for your goal. It runs on-device by default; if the device can't run Gemini Nano, the user can opt in to a cloud fallback that receives **only rounded category totals**.
-- **Privacy ledger:** every answer is labelled with its real `inferenceSource` (on-device vs cloud), the app counts cloud calls and bytes sent, and it shows the exact JSON that may leave the device.
-- **Goals sync:** a savings goal (just a category and a number) syncs under an anonymous account via Firestore. Transactions are never stored anywhere.
+1. **Who is asking?** Pick a preset (Landlord, Lender/SACCO, Employer) or describe the request in your own words. You can add the proposed rent or loan amount.
+2. **Your evidence, on your device.** Paste M-Pesa SMS, paste statement text, or open the statement PDF. Password-protected PDFs are read locally with pdf.js and the password is never stored.
+3. **Gemini Nano chooses the minimum.** From all the facts the data supports (average and lowest income, steady months, regular payer with the name withheld, rent paid, rent-to-income, month-end balance, loan repayments, savings, monthly surplus), on-device Gemini Nano picks only what *this* requester needs. It writes one sentence per fact and lists what it deliberately left out.
+4. **Code verifies everything.** Every figure in the AI's sentences is re-extracted and compared with values recomputed from the raw transactions. Each line is then badged:
+   - **✔ Verified** when every figure matches
+   - **⚠ Corrected** when a figure doesn't match, and the code's own wording replaces it
+   - **⛔ Leak removed** when the sentence named a person, phone number, account or transaction code
+   A **balance-chain check** (`previous ± amount − fee = new balance`) catches edited or missing SMS.
+5. **Proof card + proof ID.** You get a clean card with a SHA-256 proof ID, which you can save as PDF, download as a proof file, or copy as text. The recipient pastes the file into "Check a TunzaSiri proof" and the hash is recomputed in their browser, so any edit breaks it. A hash-only Firestore registry confirms the issue date.
+6. **Cover note in English or Kiswahili.** Gemini Nano drafts it; the cloud is used only if you opt in, and it only ever receives the facts already on your card.
+7. **Kept on this device / privacy ledger.** You see what you *didn't* share (for example "18 names of people and businesses, 9 personal transfers, 3 health payments"), every AI call's real `inferenceSource`, the bytes sent to the cloud, and the exact JSON payload.
 
-## How we built it
-- **TypeScript + Vite** single-page web app, no framework, fast on low-end Android phones.
-- `parse.ts`: a tested M-Pesa SMS parser (dedupes by transaction code, handles fees, balances, 12-hour times and day/month/year dates).
-- `insights.ts`: categorisation rules, summaries and the **privacy router** `redactForCloud()`, which drops names, phone numbers, account numbers, transaction codes and timestamps and rounds every amount to KES 100. A unit test asserts that no party name, phone number or transaction code can appear in its output.
-- `ai.ts`: three Firebase AI Logic models.
-- `firebase.ts`: App Check, Remote Config, anonymous Auth and Firestore. All Firebase config lives in a single `firebase.config.ts`.
-
-## Firebase AI Logic hybrid inference: the details
+## How it uses Firebase AI Logic hybrid inference
 ```ts
 const ai = getAI(app, { backend: new GoogleAIBackend() });
 
-// 1. Private work on raw transactions: never leaves the device
-const privateModel = getGenerativeModel(ai, { mode: InferenceMode.ONLY_ON_DEVICE,
-  onDeviceParams: { createOptions: { temperature: 0.2, topK: 3 } } });
+// 1) Fact selection: raw-data context, so it may NEVER fall back to the cloud.
+const picker = getGenerativeModel(ai, {
+  mode: InferenceMode.ONLY_ON_DEVICE,
+  onDeviceParams: { promptOptions: { responseConstraint: pickSchema } }, // {claims:[{id(enum), sentence}], withheld:[]}
+});
 
-// 2. Structured on-device categorisation
-const classifyModel = getGenerativeModel(ai, { mode: InferenceMode.ONLY_ON_DEVICE,
-  onDeviceParams: { promptOptions: { responseConstraint: categoryJsonSchema } } });
-
-// 3. The plan: on-device first, cloud only if the user opts in (Remote Config sets the default and cloud model)
-const coachModel = getGenerativeModel(ai, {
+// 2) Cover note: sees only the proof facts, so the cloud is allowed if the user opts in.
+const cover = getGenerativeModel(ai, {
   mode: cloudAllowed ? InferenceMode.PREFER_ON_DEVICE : InferenceMode.ONLY_ON_DEVICE,
-  inCloudParams: { model: flags.cloud_model } });
+  inCloudParams: { model: remoteConfig.cloud_model },
+});
 ```
-- **The privacy boundary decides the inference mode.** Anything that touches raw SMS uses `ONLY_ON_DEVICE`, so the SDK can never silently fall back to the cloud. Only the redacted summary goes to a `PREFER_ON_DEVICE` model.
-- **Honest labelling:** every response's `inferenceSource` is shown to the user and counted in the privacy ledger.
-- **Model download on a user gesture:** the first **Analyse** click checks `LanguageModel.availability()` and triggers the Gemini Nano download if needed, as the SDK requires.
-- **Three-level fallback:** Gemini Nano → (opt-in) cloud Gemini on redacted totals → deterministic rules. The app is useful on any browser, offline, and is clearly labelled at each level.
-- **App Check** protects the AI Logic endpoint (reCAPTCHA v3, Enterprise, or a debug token for judging).
-- **Remote Config** controls the cloud model name, the privacy default (cloud off) and the prompt version without a new release.
+The split is the point of the app.
+- **The step that sees your statement is on-device only**, enforced by the inference mode and not just by a promise.
+- **The step that only sees the redacted proof** is the only one allowed to fall back to the cloud, so the app still helps people whose phones can't run Nano.
+- The fallback order is **Gemini Nano → opt-in cloud → deterministic rules**, and every result is labelled with its real source.
+
+## How we built it
+- **TypeScript + Vite** single-page app with no framework, so it stays light on low-end Android phones.
+- `parse.ts`:
+  - parses M-Pesa SMS and statement text
+  - folds statement charge rows into fees
+  - dedupes by transaction code
+  - a test proves both parsers produce identical amounts, fees and balances on the same data
+- `proof.ts`: claim catalogue plus deterministic computation. Every claim keeps the transaction rows it came from.
+- `verify.ts`:
+  - number extraction (KES, "49k", %, months; years are ignored)
+  - tolerance matching at the proof's rounding
+  - identifier leak detection
+  - balance chain
+  - canonical JSON
+  - SHA-256 proof ID and salted source commitment
+- **Firebase:**
+  - App Check (reCAPTCHA v3, or a debug token for judging)
+  - Remote Config for the cloud model, prompt version and privacy default
+  - anonymous Auth and Firestore for a hash-only proof registry: `get` by ID, no `list`, create-only, whitelisted fields
+  - Hosting
+- **26 Vitest tests**, covering inflated income, a wrong percentage, leaked names, phones and codes, an edited SMS, an edited proof, and key-order-independent hashing.
+
+## How it's different
+- **Personal-finance trackers** (Safaricom's own *My Spend* in the M-PESA app, and Kenyan apps that categorise SMS on-device) answer *"where did my money go?"* for you.
+  - In this same hackathon, *Where Did My MoMo Go?* does this nicely for Rwandan mobile money, with masking before the cloud.
+  - TunzaSiri answers a different question: *"what is the least I must show someone else, and how do they know it's true?"* It's outbound data minimisation, not budgeting.
+- **"No-upload" PDF redactors** black out what you select by hand. They don't know what a landlord needs. They can't turn 54 transactions into "steady income in 3 of 3 months". The recipient can't check the result. And they don't notice an edited amount.
+  - TunzaSiri chooses by requester, computes and verifies aggregates, and attaches a checkable proof ID and a balance-chain check.
 
 ## Challenges we ran into
-- **M-Pesa SMS formats vary** (spacing, missing full stops, "on 5/11/26 at 1:12 PMWithdraw…"). We wrote the parser test-first against realistic synthetic messages.
-- **Small model, big context:** Gemini Nano has a limited context window, so we send it a compact fact sheet (totals, top payees, the latest 60 transactions) instead of raw SMS.
-- **Making "private" verifiable:** it's not enough to say data stays local, so the UI shows the exact payload and a live ledger, and a test enforces the redaction.
-- **Device availability:** not every laptop can run Gemini Nano, so every feature has a labelled fallback rather than a broken button.
+- **LLMs and numbers.** Even small models phrase well but compute badly, so we never let the model produce a number. It selects and phrases; code computes; a verifier compares. Mismatches are corrected and shown, not hidden.
+- **Statement PDFs lose their columns** when converted to text, so direction comes from the amount's sign and the row wording, then the balance chain confirms it.
+- **Ambiguity.** "SACCO" can mean savings or a matatu fare. Transport SACCOs are excluded from savings, and a test pins that down.
+- **Devices without Nano.** Many phones and managed (work) Chromes can't run Gemini Nano, so every step has a labelled fallback, and the step that sees raw data degrades to rules rather than to the cloud.
 
-## Accomplishments that we're proud of
-- Raw financial messages never touch a server, enforced by `ONLY_ON_DEVICE` and by tests.
-- It's useful even with no AI at all, and better with each tier.
-- It's built for a real, huge, underserved audience: M-Pesa users in Kenya.
+## Accomplishments we're proud of
+- The model can't inflate your income, and a faked SMS shows up on the card.
+- A recipient can verify a proof without an account, an app or seeing your statement.
+- It works fully offline in rules mode, and gets smarter on-device with Nano.
 
 ## What we learned
-Hybrid inference is most powerful when it's a **privacy decision**, not just a cost or latency optimisation. Choosing the `InferenceMode` per data sensitivity gives users a guarantee that's easy to explain.
+On-device AI changes the privacy conversation from "trust our server" to "the data never left". It works best paired with deterministic code that checks the AI's work.
 
-## What's next for Hesabu
-- An Android build with Gemini Nano through Firebase AI Logic that reads M-Pesa SMS directly (with permission), so there's no copy-paste.
-- Swahili and Sheng answers.
-- Fuliza (overdraft) and loan-cost detection, plus bill-due reminders.
-- Chama (group savings) insights, shared only as anonymised totals.
-- Statement PDF import, parsed on-device.
+## What's next
+- Android app (Firebase AI Logic on Android with Gemini Nano via ML Kit)
+- Bank and SACCO statement formats
+- Signed proofs using passkeys
+- A Kiswahili-first UI
+- Partnering with landlords' associations and SACCOs to accept TunzaSiri proofs instead of full statements
 
-## Links
-- Code: https://github.com/princenzmw/hesabu (Apache-2.0)
-- Live: https://<project-id>.web.app
-- Demo video: <YouTube link>
+## Try it
+- Live: `https://<project-id>.web.app/?demo` (synthetic data)
+- Repo: `https://github.com/princenzmw/tunzasiri` (Apache-2.0)
+
+*M-PESA is a trademark of Safaricom PLC. TunzaSiri is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Safaricom PLC. All demo data is synthetic.*

@@ -1,19 +1,19 @@
-# Hesabu demo video script (target 2:40, hard limit 3:00)
+# TunzaSiri demo video script (target 2:45, hard limit 3:00)
 
-Record in Chrome on a machine where `chrome://on-device-internals` shows Gemini Nano available. Screen 1280×800, browser zoom 110%. Use the synthetic demo data only (no real SMS). Voice-over in English; add English captions.
+Record on Prince's laptop in Chrome with Gemini Nano available (`chrome://on-device-internals` → model ready). Screen at 1280×800, browser zoom 100%. Use the synthetic demo data only. Speak calmly; captions on.
 
 | Time | Screen | Voice-over |
 |---|---|---|
-| 0:00–0:15 | Phone photo or mock of an M-Pesa SMS inbox, then the Hesabu hero | "In Kenya, money moves by M-Pesa, and every payment lands as an SMS. That's your whole financial life: names, numbers, bets. Hesabu turns it into a money coach without sending it to anyone." |
-| 0:15–0:35 | Status pills: "Gemini Nano ready", "Firebase AI Logic · App Check", "Cloud OFF" | "Hesabu is a web app built on Firebase AI Logic hybrid inference. Gemini Nano runs right here in Chrome. Cloud is off by default." |
-| 0:35–0:55 | Click **Load demo messages** → KPIs and bars appear, the "✦" AI tags in the table | "I paste a month of messages. They're parsed in this tab. Merchants the rules don't know are categorised by Gemini Nano on-device, with a JSON schema constraint." |
-| 0:55–1:25 | Click **What are my 3 biggest leaks?** → streaming answer, pill "🔒 On-device · Gemini Nano" | "I can ask about my money. This answer is generated on my laptop, from my transactions. The label comes straight from the SDK's inferenceSource." |
-| 1:25–1:50 | DevTools Network tab filtered to `firebasevertexai` / `generativelanguage`: no requests during the Q&A | "Proof: the network tab is empty. Nothing left the device." |
-| 1:50–2:15 | Set goal "Betting · 0", tick **Allow cloud fallback**, click **Build my plan** → plan streams, pill shows its source; open **Exactly what may leave this device** | "For the 4-week plan, I can opt in to the cloud. Even then, Gemini only sees this: rounded category totals, no names, no phone numbers, no codes. It's enforced by a unit test." |
-| 2:15–2:30 | Privacy ledger KPIs | "The privacy ledger counts on-device and cloud answers and the exact bytes sent." |
-| 2:30–2:45 | Quick cut: Firebase console showing App Check, Remote Config params, Firestore `goals` doc | "App Check protects the endpoint, Remote Config sets the privacy default and cloud model, and Firestore syncs only my savings goal, anonymously." |
-| 2:45–2:55 | Hero + repo URL | "Hesabu: your money, reckoned privately. Open source on GitHub. Asante!" |
+| 0:00–0:15 | Landing page (hero) | "In Kenya, renting a room or getting a loan usually means sending six months of your M-Pesa statement. That's everyone you pay, your clinic, your church, your family. The landlord needs three facts. This is TunzaSiri: share the proof, not your whole statement." |
+| 0:15–0:30 | Click **Landlord / agent**, type rent `18000`, click **Demo statement** | "I pick who's asking, a landlord, and the rent they want. I load my statement. This is synthetic data, and it never leaves this browser tab. A real statement PDF works too, password included." |
+| 0:30–0:55 | Click **Build my proof privately**; point at the status pill "Gemini Nano ready" and the "balance chain intact" badge | "Code parses 54 transactions and checks the balance chain. Then Gemini Nano, running on this laptop through Firebase AI Logic in ONLY_ON_DEVICE mode, decides what a landlord actually needs." |
+| 0:55–1:20 | Proof card + Verification log | "Here's the proof: period, average income, steady months, rent paid, rent-to-income. Every sentence Nano wrote was re-checked by plain code against the raw transactions. Green means every figure matched. If the model gets a number wrong, it's corrected and flagged. The AI can't inflate my income." |
+| 1:20–1:35 | "Kept on this device" panel | "And this is what I did *not* share: 18 names, 9 personal transfers, 3 health payments, 3 church payments, 3 bets." |
+| 1:35–1:55 | Click **Try to fake it**, then **Build** again | "What if someone edits an SMS to look richer? October's salary becomes 82,500. Every M-Pesa message carries the new balance, so the chain breaks, and the card says so." Then click **Demo statement** and **Build** again to restore it. |
+| 1:55–2:20 | Cover note: choose **Kiswahili**, tick **Allow cloud fallback**, click **Draft cover note**; open **Privacy ledger → Exactly what was last sent** | "Now a polite cover note in Kiswahili. Nano drafts it on-device. On a phone that can't run Nano, I can allow the cloud, and the ledger shows exactly what it received: only the facts already on my card. No names, no transactions." |
+| 2:20–2:40 | **Save as PDF**, then **Proof file**; paste it into **Check a TunzaSiri proof** → ✔ Authentic; edit one number → ✖ Not valid | "I save the card as a PDF with its proof ID. The landlord can check it: the hash is recomputed in their browser. Change one number and it fails." |
+| 2:40–2:50 | Back to the top; status pills | "Gemini Nano for anything that touches your statement, the cloud only for redacted text, and rules when there's no AI. TunzaSiri: keep your secrets, share the proof." |
 
-**If the recording machine can't run Gemini Nano:** keep the same flow but say: "This laptop can't run Gemini Nano, so Hesabu shows it and falls back. Questions use the opt-in cloud path on redacted totals only, and the pills say so." Never fake the on-device label.
+**If Nano isn't available on the recording machine:** say so on screen ("this laptop can't run Gemini Nano, so you'll see the labelled fallbacks"), tick the cloud option for the cover note, and keep everything else the same. Never fake an "on-device" label.
 
-**Shot list for Devpost images:** `docs/1-landing.png`, `docs/2-dashboard.png`, `docs/3-privacy.png`, `docs/4-mobile.png` (rules mode; replace or add on-device shots from the recording machine).
+**Shots to have ready:** `?demo` (landlord), `?demo=lender&statement`, `?demo&tamper`.

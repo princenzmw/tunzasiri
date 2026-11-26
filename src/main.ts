@@ -2,7 +2,7 @@ import './style.css';
 import { parseAny, type Txn } from './lib/parse';
 import { SAMPLE, SAMPLE_STATEMENT } from './lib/sample';
 import { PRESETS, computeAll, keptPrivate, rulesPick, months, CLAIMS, type ClaimId, type RequesterId, type ClaimValue } from './lib/proof';
-import { checkSentence, identifiers, balanceChain, commit, proofHash, shortHash, verifyExport, type Checked, type Proof } from './lib/verify';
+import { checkSentence, markUnconfirmed, identifiers, balanceChain, commit, proofHash, shortHash, verifyExport, type Checked, type Proof } from './lib/verify';
 import { configured, appCheckOn, loadFlags, registerProof, lookupProof, DEFAULTS, type Flags } from './lib/firebase';
 import { initModels, warmUp, onDeviceStatus, pickClaims, coverNote, coverTemplate, coverPayload, type Source, type Lang, type CoverInput } from './lib/ai';
 
@@ -27,7 +27,7 @@ const nanoReady = () => nano === 'available' && configured;
 const preset = () => PRESETS.find((p) => p.id === requester)!;
 const LABEL: Record<Source, string> = { on_device: '🔒 On-device · Gemini Nano', in_cloud: '☁️ Cloud · redacted proof only', rules: '⚙️ Rules · no AI' };
 const PILL: Record<Source, string> = { on_device: 'ok', in_cloud: 'cloud', rules: 'warn' };
-const BADGE = { verified: ['✔ Verified', 'ok'], no_figures: ['✔ Verified', 'ok'], mismatch: ['⚠ Corrected', 'warn'], leak: ['⛔ Leak removed', 'bad'] } as const;
+const BADGE = { verified: ['✔ Verified', 'ok'], no_figures: ['✔ Verified', 'ok'], mismatch: ['⚠ Corrected', 'warn'], leak: ['⛔ Leak removed', 'bad'], unconfirmed: ['⚠ Unconfirmed', 'bad'] } as const;
 
 $('#app').innerHTML = `
 <section class="hero span2">
@@ -160,7 +160,7 @@ async function build() {
   }
   if (!picked.some((p) => p.id === 'period')) picked.unshift({ id: 'period', sentence: '' });
   const byId = new Map(all.map((c) => [c.id, c] as [ClaimId, ClaimValue]));
-  checked = picked.filter((p) => byId.has(p.id)).map((p) => checkSentence(byId.get(p.id)!, p.sentence, ids));
+  checked = markUnconfirmed(picked.filter((p) => byId.has(p.id)).map((p) => checkSentence(byId.get(p.id)!, p.sentence, ids)), chain.breaks);
   const k = keptPrivate(txns);
   if (!withheld.length) withheld = ['who you send money to and receive it from', 'individual transactions and times', 'spending categories'];
 
@@ -170,7 +170,7 @@ async function build() {
     v: 1, app: 'TunzaSiri',
     requester: { type: requester, label: preset().label },
     issued: new Date().toISOString().slice(0, 10),
-    claims: checked.map((c) => ({ id: c.claim.id, label: c.claim.label, value: c.claim.value, unit: c.claim.unit, text: c.final, badge: c.badge })),
+    claims: checked.map((c) => ({ id: c.claim.id, label: c.claim.label, value: c.claim.value, unit: c.claim.unit, text: c.final, badge: c.badge === 'no_figures' ? 'verified' : c.badge })),
     integrity: { transactions: txns.length, chainChecked: chain.checked, chainBreaks: chain.breaks.length },
     sourceCommitment: await commit(txns, salt),
   };
@@ -187,11 +187,11 @@ function renderProof() {
   if (!proof) return;
   $('#proofWrap').innerHTML = `
   <article class="proof" id="proofCard">
-    <header><span class="logo sm">TS</span><div><b>Verified financial summary</b><span>for: ${esc(proof.requester.label)} · issued ${proof.issued}</span></div></header>
+    <header><span class="logo sm">TS</span><div><b>${proof.integrity.chainBreaks ? 'Financial summary: integrity warning' : 'Verified financial summary'}</b><span>for: ${esc(proof.requester.label)} · issued ${proof.issued}</span></div></header>
     <ul>${checked.map((c) => `<li><span class="badge ${BADGE[c.badge][1]}">${BADGE[c.badge][0]}</span><div><small>${esc(c.claim.label)}</small>${esc(c.final)}</div></li>`).join('')}</ul>
     <p class="withheld"><b>Deliberately not shared:</b> ${withheld.map(esc).join('; ')}.</p>
-    <p class="integ">${proof.integrity.chainBreaks ? `⚠ ${proof.integrity.chainBreaks} balance-chain break(s) in the source data` : `✔ Balance chain intact across ${proof.integrity.transactions} transactions`} · figures recomputed by code, rounded to KES 100.</p>
-    <footer><div><small>Proof ID</small><b class="mono">${shortHash(hash)}</b></div><div class="mono tiny">sha256 ${hash}</div></footer>
+    <p class="integ${proof.integrity.chainBreaks ? ' bad' : ''}">${proof.integrity.chainBreaks ? `⚠ ${proof.integrity.chainBreaks} balance-chain break(s) in the source data` : `✔ Balance chain intact across ${proof.integrity.transactions} transactions`} · figures recomputed by code, rounded to KES 100.</p>
+    <footer><div><small>Proof ID</small><b class="mono">${shortHash(hash)}</b></div><div class="mono tiny hash">sha256 ${hash}</div></footer>
     <p class="tiny">Checked with TunzaSiri. M-PESA is a trademark of Safaricom PLC; TunzaSiri is independent and not affiliated with Safaricom PLC.</p>
   </article>`;
   $('#proofBtns').hidden = false;
@@ -235,7 +235,7 @@ async function cover() {
 // ---------- export ----------
 function proofText() {
   if (!proof) return '';
-  return [`Verified financial summary for: ${proof.requester.label} (issued ${proof.issued})`, ...checked.map((c) => `✔ ${c.claim.label}: ${c.final}`),
+  return [`${proof.integrity.chainBreaks ? 'Financial summary (INTEGRITY WARNING)' : 'Verified financial summary'} for: ${proof.requester.label} (issued ${proof.issued})`, ...checked.map((c) => `${BADGE[c.badge][0]} · ${c.claim.label}: ${c.final}`),
     `Not shared: ${withheld.join('; ')}.`, `Proof ID: ${shortHash(hash)} (sha256 ${hash})`, 'Checked with TunzaSiri. Not affiliated with Safaricom PLC.'].join('\n');
 }
 function download(name: string, body: string, type: string) {

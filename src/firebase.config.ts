@@ -1,5 +1,5 @@
 /**
- * THE ONLY FILE YOU NEED TO EDIT to connect Hesabu to your Firebase project.
+ * THE ONLY FILE YOU NEED TO EDIT to connect TunzaSiri to your Firebase project.
  *
  * 1. Firebase console → Project settings → General → "Your apps" → Web app → "SDK setup and configuration" → Config.
  *    Paste the values into FIREBASE_CONFIG below (they are public identifiers, safe to commit).

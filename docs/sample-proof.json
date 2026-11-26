@@ -1,0 +1,52 @@
+{
+  "proof": {
+    "v": 1,
+    "app": "TunzaSiri",
+    "requester": {
+      "type": "landlord",
+      "label": "Landlord / agent"
+    },
+    "issued": "2026-11-26",
+    "claims": [
+      {
+        "id": "period",
+        "label": "Statement period",
+        "value": 3,
+        "unit": "months",
+        "text": "Sep 2026 – Nov 2026 (3 months, 54 transactions checked)",
+        "badge": "verified"
+      },
+      {
+        "id": "avg_income",
+        "label": "Average monthly income",
+        "value": 49000,
+        "unit": "KES",
+        "text": "KES 49,000 received per month on average over 3 months",
+        "badge": "verified"
+      },
+      {
+        "id": "income_months",
+        "label": "Steady income months",
+        "value": 3,
+        "unit": "months",
+        "text": "Steady income in 3 of 3 months",
+        "badge": "verified"
+      },
+      {
+        "id": "rent_paid",
+        "label": "Rent paid",
+        "value": 3,
+        "unit": "months",
+        "text": "Rent of about KES 15,000 paid in 3 of 3 months",
+        "badge": "verified"
+      }
+    ],
+    "integrity": {
+      "transactions": 54,
+      "chainChecked": 53,
+      "chainBreaks": 0
+    },
+    "sourceCommitment": "aec7de9c1006dfaefdfdc895319942bb827d88eca2b6b874ee222d4ff6fd1824"
+  },
+  "hash": "ab0b93feb38013a782474d9424eccf7795451fd7f6fe03756c5bbca76e365765"
+}

@@ -76,3 +76,16 @@ describe('proof hash', () => {
     expect(await commit(txns.slice(1), 'a')).not.toBe(await commit(txns, 'a'));
   });
 });
+
+describe('integrity downgrade', () => {
+  it('claims built on rows where the chain breaks are marked unconfirmed', async () => {
+    const { markUnconfirmed } = await import('../src/lib/verify');
+    const faked = parseAll(SAMPLE.replace('You have received Ksh42,500.00', 'You have received Ksh82,500.00'));
+    const chain = balanceChain(faked);
+    const inc = compute('avg_income', { txns: faked })!;
+    const rent = compute('rent_paid', { txns: faked })!;
+    const [a, b] = markUnconfirmed([checkSentence(inc, '', ids), checkSentence(rent, '', ids)], chain.breaks);
+    expect(a.badge).toBe('unconfirmed');
+    expect(b.badge).not.toBe('unconfirmed');
+  });
+});

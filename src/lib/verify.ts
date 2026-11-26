@@ -2,7 +2,7 @@
 import type { Txn } from './parse';
 import type { ClaimValue, RequesterId } from './proof';
 
-export type Badge = 'verified' | 'mismatch' | 'leak' | 'no_figures';
+export type Badge = 'verified' | 'mismatch' | 'leak' | 'no_figures' | 'unconfirmed';
 export interface Checked { claim: ClaimValue; sentence: string; badge: Badge; found: number[]; bad: number[]; leaks: string[]; final: string }
 
 /** Pull every figure out of free text: "KES 42,500", "Ksh 42.5k", "42,500", "36%", "3 of 3 months". */
@@ -77,6 +77,12 @@ export function balanceChain(txns: Txn[]): { checked: number; breaks: { code: st
     if (Math.abs(expected - t.balance!) > 0.5) breaks.push({ code: t.code, expected, got: t.balance! });
   }
   return { checked: Math.max(0, withBal.length - 1), breaks };
+}
+
+/** A figure computed from rows where the balance chain breaks can't be trusted: downgrade it. */
+export function markUnconfirmed(list: Checked[], breaks: { code: string }[]): Checked[] {
+  const bad = new Set(breaks.map((b) => b.code));
+  return list.map((c) => (c.claim.rows.some((r) => bad.has(r)) && c.badge !== 'leak' ? { ...c, badge: 'unconfirmed', final: c.claim.display } : c));
 }
 
 // ---- Proof object + hashing ----------------------------------------------------------

@@ -1,25 +1,32 @@
-# Hesabu: the only steps that need Prince (about 20 minutes)
+# TunzaSiri: the only steps that need Prince
 
-Deadline: **#BuildHybridAI closes Mon Dec 1, 2026 at 01:00 EAT** (Nov 30, 2:00 PM Pacific). Everything else (code, docs, screenshots, demo script) is done by the bot.
+Deadline: **#BuildHybridAI closes Mon Dec 1, 2026 at 01:00 EAT** (Nov 30, 2:00 PM Pacific). The bot has done the code, tests, docs, screenshots and demo script. It has pushed nothing and deployed nothing.
 
-## 1. Create the Firebase project (5 min, free Spark plan, no card)
-1. Open https://console.firebase.google.com and sign in with your Google account.
-2. **Create a project** → name it `hesabu` → Google Analytics: off → Create.
-3. Left menu **AI Logic** (under *Build* / *AI*) → **Get started** → choose **Gemini Developer API** (free, no billing) → Enable.
-4. **Project settings** (gear) → *Your apps* → **Web** (`</>`) → nickname `hesabu-web` → tick **Also set up Firebase Hosting** → Register app.
-5. Copy the `firebaseConfig` block it shows (apiKey, authDomain, projectId, storageBucket, messagingSenderId, appId).
+## 0. Easiest path (about 5 minutes of your time)
+Sign in to your Google account once in the bot's browser on the box. The bot then creates the free Firebase project (Spark plan, no card), enables AI Logic (Gemini Developer API), App Check, Anonymous Auth, Firestore and Remote Config, fills `src/firebase.config.ts`, and deploys to Firebase Hosting. Everything it does is reversible, and nothing is published under your name except the hosting URL.
 
-## 2. App Check (3 min)
-1. Left menu **App Check** → *Apps* → `hesabu-web` → **reCAPTCHA v3**.
-2. If you don't have a key: https://www.google.com/recaptcha/admin/create → type *Score based (v3)* → domains: `localhost`, `hesabu-XXXX.web.app`, `hesabu-XXXX.firebaseapp.com` (your project id) → copy **site key** and **secret key**. Paste the secret key into Firebase App Check and Save.
-3. Also in App Check → `hesabu-web` → ⋮ → **Manage debug tokens** → Add → name `judging` → copy the token. (Judges/Devpost accept debug tokens.)
+If you'd rather do it yourself, steps 1–4 take about 15 minutes.
 
-## 3. Also enable (1 min each)
-- **Authentication** → Get started → Sign-in method → **Anonymous** → Enable.
-- **Firestore Database** → Create database → production mode → region `europe-west1` (or any).
-- **Remote Config** → Create configuration → you can leave it empty (the app has safe defaults) or import `remoteconfig.template.json`.
+## 1. Create the Firebase project (free Spark plan, no card)
+1. Open https://console.firebase.google.com and sign in.
+2. **Create a project**, name it `tunzasiri`, turn Google Analytics off, then click Create.
+3. In the left menu, open **AI Logic** → **Get started**, choose **Gemini Developer API** (free, no billing) and Enable.
+4. Open **Project settings** (gear) → *Your apps* → **Web** (`</>`). Use the nickname `tunzasiri-web`, tick **Also set up Firebase Hosting**, and click Register app.
+5. Copy the `firebaseConfig` block it shows.
 
-## 4. Send the bot these values (paste them in chat)
+## 2. App Check
+1. Go to **App Check** → *Apps* → `tunzasiri-web` → **reCAPTCHA v3**.
+2. Get a key at https://www.google.com/recaptcha/admin/create, choosing *Score based (v3)*.
+   - Domains: `localhost`, `tunzasiri-XXXX.web.app`, `tunzasiri-XXXX.firebaseapp.com`.
+   - Paste the **secret** key into Firebase App Check and Save. Keep the **site** key for step 4.
+3. In App Check → `tunzasiri-web` → ⋮ → **Manage debug tokens**, add one named `judging` and copy it.
+
+## 3. Also enable (about 1 minute each)
+- **Authentication** → Sign-in method → **Anonymous** → Enable.
+- **Firestore Database** → Create database → production mode → any region. The bot deploys `firestore.rules` (a hash-only proof registry).
+- **Remote Config**: optional. The app has safe defaults (`remoteconfig.template.json`).
+
+## 4. Send the bot these values (public identifiers, not passwords)
 ```
 apiKey: ...
 authDomain: ...
@@ -30,12 +37,22 @@ appId: ...
 recaptchaV3SiteKey: ...
 debugToken: ...
 ```
-They are public identifiers (not passwords). The bot puts them in `src/firebase.config.ts`, the only file that changes. (Never send the reCAPTCHA **secret** key.)
+Never send the reCAPTCHA **secret** key.
 
-## 5. Record the on-device part on YOUR laptop (the box has no GPU, so Gemini Nano can't run there)
-Chrome must be able to run Gemini Nano: Chrome 138+ on Windows 10/11, macOS 13+, Linux or a Chromebook Plus; 22 GB free disk; a GPU with >4 GB VRAM, or 16 GB RAM and 4+ CPU cores. Check `chrome://on-device-internals` → "Device performance class". If yours can't, the bot records the cloud-fallback demo instead and the video says so honestly.
+## 5. Gemini Nano on your laptop (for the demo recording)
+The bot's computer can't run Gemini Nano: it has no GPU, and its Chrome reports "the enterprise policy disables the feature". So the on-device part must be recorded on your EliteBook.
+1. Open `chrome://on-device-internals` → **Model Status** (or **Tools**) and check that the foundational model says **Ready** / available.
+2. If it says *not ready / downloadable*:
+   - Open the app and click **Build my proof privately** once; that triggers the download.
+   - You need about 22 GB free disk, plus 16 GB RAM and 4+ cores, or a GPU with more than 4 GB VRAM.
+3. If it mentions a **policy**, your Chrome is managed (common on work EliteBooks). Check `chrome://policy` for `GenAILocalFoundationalModelSettings`. If it's set to block, use a personal Chrome profile or another machine. Otherwise the demo uses the labelled cloud fallback, and the video says so honestly.
 
-## 6. Approvals and posting (bot can't do these for you)
-- OK the bot to **push a public GitHub repo** `princenzmw/hesabu` (Apache-2.0 shown in the About section) and to **deploy to Firebase Hosting** (`npx firebase-tools login` needs your Google sign-in once).
-- **Upload the demo video to YouTube** with visibility set to **Public**, ≤ 3 minutes, English.
-- **Register on Devpost** (https://firebasehybridaihackathon.devpost.com/) and **submit**: paste from `DEVPOST.md`, add the repo URL, hosted URL, YouTube link, and pick platform **Web (Chrome)**.
+## 6. Things only you can do (the bot will ask for an OK before each)
+- **Publish the repo:** OK the bot to push a public repo `princenzmw/tunzasiri`, Apache-2.0, from the local branch `tunzasiri`.
+- **Deploy:** OK the bot to deploy to Firebase Hosting (one Google sign-in for `firebase-tools`).
+- **Record and upload the demo** from `DEMO_SCRIPT.md` to YouTube as **Public**, 3 minutes or less, in English.
+- **Register on Devpost** at https://firebasehybridaihackathon.devpost.com/ and **submit**:
+  - Paste the text from `DEVPOST.md` (check the ✏️ personal line first).
+  - Add the repo URL, the hosted URL and the YouTube link.
+  - Choose platform **Web (Chrome)**.
+- **Trademark hygiene (already done in code):** no M-PESA in the name, logo or colours, and the "not affiliated with Safaricom PLC" disclaimer is in the README, the app footer and on every proof card. Keep it that way in the video thumbnail and the Devpost gallery images.

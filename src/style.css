@@ -41,10 +41,10 @@ footer{max-width:1120px;margin:0 auto;padding:0 20px 30px;color:var(--mut);font-
 .proof header{display:flex;gap:10px;align-items:center;margin-bottom:8px}.proof header span:not(.logo){display:block;font-size:12px;color:var(--mut)}
 .proof ul{list-style:none;padding:0;margin:0}.proof li{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px dashed var(--line);font-size:14px}
 .proof li small{display:block;font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.4px}
-.withheld{font-size:12px;color:var(--mut);margin:10px 0 4px}.integ{font-size:12px;color:var(--ok);margin:4px 0}
+.withheld{font-size:12px;color:var(--mut);margin:10px 0 4px}.integ{font-size:12px;color:var(--ok);margin:4px 0}.integ.bad{color:var(--bad);font-weight:600}
 .proof footer{display:flex;justify-content:space-between;gap:10px;align-items:end;flex-wrap:wrap;padding:10px 0 0;margin:6px 0 0;border-top:1px solid var(--line);color:var(--ink)}
 .proof footer small{display:block;font-size:11px;color:var(--mut)}
-.mono{font-family:ui-monospace,monospace}.tiny{font-size:10px;color:var(--mut);word-break:break-all}
+.mono{font-family:ui-monospace,monospace}.tiny{font-size:10px;color:var(--mut)}.tiny.hash{word-break:break-all}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .toggle{cursor:pointer}
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#17142e;color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;z-index:9}
