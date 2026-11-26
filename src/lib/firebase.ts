@@ -4,15 +4,21 @@ import { getRemoteConfig, fetchAndActivate, getValue } from 'firebase/remote-con
 import { getAuth, signInAnonymously } from 'firebase/auth';
 import { getFirestore, doc, setDoc, getDoc, serverTimestamp } from 'firebase/firestore';
 
+import { FIREBASE_CONFIG, APP_CHECK } from '../firebase.config';
+
 const env = import.meta.env;
+const pick = (v: string | undefined, d: string) => (v && v.trim()) || d;
 export const firebaseConfig = {
-  apiKey: env.VITE_FIREBASE_API_KEY,
-  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
-  projectId: env.VITE_FIREBASE_PROJECT_ID,
-  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-  appId: env.VITE_FIREBASE_APP_ID,
+  apiKey: pick(env.VITE_FIREBASE_API_KEY, FIREBASE_CONFIG.apiKey),
+  authDomain: pick(env.VITE_FIREBASE_AUTH_DOMAIN, FIREBASE_CONFIG.authDomain),
+  projectId: pick(env.VITE_FIREBASE_PROJECT_ID, FIREBASE_CONFIG.projectId),
+  storageBucket: pick(env.VITE_FIREBASE_STORAGE_BUCKET, FIREBASE_CONFIG.storageBucket),
+  messagingSenderId: pick(env.VITE_FIREBASE_MESSAGING_SENDER_ID, FIREBASE_CONFIG.messagingSenderId),
+  appId: pick(env.VITE_FIREBASE_APP_ID, FIREBASE_CONFIG.appId),
 };
+const recaptchaKey = pick(env.VITE_RECAPTCHA_ENTERPRISE_KEY, APP_CHECK.recaptchaEnterpriseSiteKey);
+const debugToken = pick(env.VITE_APPCHECK_DEBUG_TOKEN, APP_CHECK.debugToken);
+export const appCheckOn = () => Boolean(recaptchaKey || debugToken);
 export const configured = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId);
 
 let app: FirebaseApp | undefined;
@@ -21,10 +27,10 @@ export function firebaseApp(): FirebaseApp | undefined {
   if (app) return app;
   app = initializeApp(firebaseConfig);
   // App Check is required by Firebase AI Logic. In local/dev builds a debug token is used.
-  if (env.VITE_APPCHECK_DEBUG_TOKEN) (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN = env.VITE_APPCHECK_DEBUG_TOKEN;
-  if (env.VITE_RECAPTCHA_ENTERPRISE_KEY || env.VITE_APPCHECK_DEBUG_TOKEN) {
+  if (debugToken) (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN = debugToken;
+  if (recaptchaKey || debugToken) {
     initializeAppCheck(app, {
-      provider: new ReCaptchaEnterpriseProvider(env.VITE_RECAPTCHA_ENTERPRISE_KEY || 'debug'),
+      provider: new ReCaptchaEnterpriseProvider(recaptchaKey || 'debug-token-mode'),
       isTokenAutoRefreshEnabled: true,
     });
   }

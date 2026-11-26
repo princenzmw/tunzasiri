@@ -81,6 +81,17 @@ export async function askPrivately(question: string, context: string, onChunk: (
   } catch { return undefined; }
 }
 
+/** Cloud-safe Q&A: used only when Gemini Nano is unavailable AND the user opted in. Sees redacted totals only. */
+export async function askRedacted(question: string, redacted: object, onChunk: (t: string) => void): Promise<Source | undefined> {
+  if (!coachModel) return undefined;
+  const prompt = `You are Hesabu, a friendly money coach for a Kenyan M-Pesa user. You only have this anonymised summary (KES, rounded to 100). Answer briefly; if it needs names or exact transactions, say that answer is only available on-device.\nSUMMARY: ${JSON.stringify(redacted)}\n\nQUESTION: ${question}`;
+  try {
+    const res = await coachModel.generateContentStream(prompt);
+    for await (const c of res.stream) onChunk(c.text());
+    return ((await res.response).inferenceSource as Source) ?? 'in_cloud';
+  } catch { return undefined; }
+}
+
 /** Build a monthly plan from the redacted summary. May use the cloud only if the user allowed it. */
 export async function coachPlan(redacted: object, goal: string, onChunk: (t: string) => void): Promise<Source | undefined> {
   if (!coachModel) return undefined;
