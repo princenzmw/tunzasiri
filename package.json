@@ -1,5 +1,5 @@
 {
-  "name": "hesabu",
+  "name": "tunzasiri",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -15,6 +15,7 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "firebase": "^13.4.0"
+    "firebase": "^13.4.0",
+    "pdfjs-dist": "^6.5.438"
   }
 }

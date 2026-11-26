@@ -1,0 +1,78 @@
+import { describe, it, expect } from 'vitest';
+import { parseAll } from '../src/lib/parse';
+import { SAMPLE } from '../src/lib/sample';
+import { compute } from '../src/lib/proof';
+import { checkSentence, extractNumbers, identifiers, balanceChain, proofHash, verifyExport, commit, type Proof } from '../src/lib/verify';
+
+const txns = parseAll(SAMPLE);
+const ids = identifiers(txns);
+const avg = compute('avg_income', { txns })!;
+
+describe('number extraction', () => {
+  it('reads KES, k-suffix, percentages and skips years', () => {
+    expect(extractNumbers('KES 49,000 a month (about 49k), 37% of income, since 2026').map((x) => x.n)).toEqual([49000, 49000, 37]);
+  });
+});
+
+describe('verifier', () => {
+  it('accepts a sentence whose figures match the recomputed value', () => {
+    const r = checkSentence(avg, 'I receive about KES 49,000 per month on average over 3 months.', ids);
+    expect(r.badge).toBe('verified');
+    expect(r.final).toContain('49,000');
+  });
+  it('flags an inflated figure and falls back to the computed wording', () => {
+    const r = checkSentence(avg, 'I earn KES 65,000 every month.', ids);
+    expect(r.badge).toBe('mismatch');
+    expect(r.bad).toEqual([65000]);
+    expect(r.final).toBe(avg.display);
+  });
+  it('flags a wrong percentage', () => {
+    const ratio = compute('rent_ratio', { txns, rentKES: 18000 })!;
+    expect(checkSentence(ratio, 'Rent is 37% of income.', ids).badge).toBe('verified');
+    expect(checkSentence(ratio, 'Rent is only 20% of income.', ids).badge).toBe('mismatch');
+  });
+  it('removes names, phone numbers and transaction codes', () => {
+    for (const s of ['My salary comes from KIBO DESIGN STUDIO LTD, KES 49,000.', 'Call me on 0712345678.', `See ${txns[0].code}.`]) {
+      const r = checkSentence(avg, s, ids);
+      expect(r.badge).toBe('leak');
+      expect(r.final).toBe(avg.display);
+    }
+  });
+  it('a sentence without figures is allowed', () => {
+    expect(checkSentence(avg, 'My income is steady.', ids).badge).toBe('no_figures');
+  });
+});
+
+describe('balance chain', () => {
+  it('is intact on genuine data', () => {
+    expect(balanceChain(txns).breaks).toEqual([]);
+  });
+  it('catches an edited amount', () => {
+    const faked = parseAll(SAMPLE.replace('You have received Ksh42,500.00', 'You have received Ksh82,500.00'));
+    expect(balanceChain(faked).breaks.length).toBeGreaterThan(0);
+  });
+});
+
+describe('proof hash', () => {
+  const base = async (): Promise<Proof> => ({
+    v: 1, app: 'TunzaSiri', requester: { type: 'landlord', label: 'Landlord / agent' }, issued: '2026-11-26',
+    claims: [{ id: 'avg_income', label: avg.label, value: avg.value, unit: avg.unit, text: avg.display, badge: 'verified' }],
+    integrity: { transactions: txns.length, chainChecked: 53, chainBreaks: 0 }, sourceCommitment: await commit(txns, 'salt'),
+  });
+  it('is stable regardless of key order', async () => {
+    const p = await base();
+    const shuffled = JSON.parse(JSON.stringify({ integrity: p.integrity, claims: p.claims, ...p }));
+    expect(await proofHash(shuffled)).toBe(await proofHash(p));
+  });
+  it('detects an edited proof', async () => {
+    const p = await base();
+    const hash = await proofHash(p);
+    expect((await verifyExport(JSON.stringify({ proof: p, hash }))).ok).toBe(true);
+    p.claims[0].value = 90000;
+    expect((await verifyExport(JSON.stringify({ proof: p, hash }))).ok).toBe(false);
+  });
+  it('source commitment depends on the salt and the data', async () => {
+    expect(await commit(txns, 'a')).not.toBe(await commit(txns, 'b'));
+    expect(await commit(txns.slice(1), 'a')).not.toBe(await commit(txns, 'a'));
+  });
+});

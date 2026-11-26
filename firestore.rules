@@ -1,10 +1,19 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Each anonymous user can read/write only their own goal: a category and a number. No transactions are ever stored.
-    match /goals/{uid} {
-      allow read, write: if request.auth != null && request.auth.uid == uid
-        && (request.resource == null || request.resource.data.keys().hasOnly(['category', 'monthlyLimitKES', 'updatedAt']));
+    // Proof registry: a SHA-256 proof ID -> requester type, claim count, issue date.
+    // Anyone holding a proof ID may check it exists; nobody can list the registry or store figures, names or transactions.
+    match /proofs/{hash} {
+      allow get: if hash.matches('^[0-9a-f]{64}$');
+      allow list: if false;
+      allow create: if request.auth != null
+        && hash.matches('^[0-9a-f]{64}$')
+        && request.resource.data.keys().hasOnly(['requester', 'claims', 'issued', 'owner', 'createdAt'])
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.requester in ['landlord', 'lender', 'employer', 'custom']
+        && request.resource.data.claims is int && request.resource.data.claims <= 20
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
     }
   }
 }

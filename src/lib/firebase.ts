@@ -38,12 +38,11 @@ export function firebaseApp(): FirebaseApp | undefined {
   return app;
 }
 
-// Remote Config: lets us tune prompts, the cloud model and the privacy default without shipping a new build.
+// Remote Config: tune the cloud model, prompt version and privacy default without shipping a new build.
 export const DEFAULTS = {
   cloud_model: 'gemini-2.5-flash-lite',
-  coach_prompt_version: 'v1',
-  allow_cloud_coach_default: false,
-  late_night_hour: 22,
+  prompt_version: 'v1',
+  allow_cloud_default: false,
 };
 export type Flags = typeof DEFAULTS;
 
@@ -57,17 +56,17 @@ export async function loadFlags(): Promise<Flags> {
     await fetchAndActivate(rc);
     return {
       cloud_model: getValue(rc, 'cloud_model').asString(),
-      coach_prompt_version: getValue(rc, 'coach_prompt_version').asString(),
-      allow_cloud_coach_default: getValue(rc, 'allow_cloud_coach_default').asBoolean(),
-      late_night_hour: getValue(rc, 'late_night_hour').asNumber(),
+      prompt_version: getValue(rc, 'prompt_version').asString(),
+      allow_cloud_default: getValue(rc, 'allow_cloud_default').asBoolean(),
     };
   } catch {
     return { ...DEFAULTS };
   }
 }
 
-// Firestore: only the user's goal (a number and a category) is ever stored, under an anonymous uid.
-export interface Goal { category: string; monthlyLimitKES: number }
+// Firestore proof registry: ONLY the proof hash, requester type, claim count and issue date are stored,
+// so a recipient can confirm a proof ID was really issued (and when). No figures, no transactions, no names.
+export interface Registered { requester: string; claims: number; issued: string }
 async function uid(): Promise<string | undefined> {
   const a = firebaseApp();
   if (!a) return undefined;
@@ -75,19 +74,18 @@ async function uid(): Promise<string | undefined> {
   if (!auth.currentUser) await signInAnonymously(auth);
   return auth.currentUser?.uid;
 }
-export async function saveGoal(g: Goal): Promise<boolean> {
+export async function registerProof(hash: string, r: Registered): Promise<boolean> {
   const id = await uid().catch(() => undefined);
-  if (!id) { localStorage.setItem('hesabu.goal', JSON.stringify(g)); return false; }
-  await setDoc(doc(getFirestore(firebaseApp()!), 'goals', id), { ...g, updatedAt: serverTimestamp() });
-  localStorage.setItem('hesabu.goal', JSON.stringify(g));
-  return true;
+  if (!id) return false;
+  try {
+    await setDoc(doc(getFirestore(firebaseApp()!), 'proofs', hash), { ...r, owner: id, createdAt: serverTimestamp() });
+    return true;
+  } catch { return false; }
 }
-export async function loadGoal(): Promise<Goal | undefined> {
-  const local = localStorage.getItem('hesabu.goal');
-  const id = await uid().catch(() => undefined);
-  if (id) {
-    const snap = await getDoc(doc(getFirestore(firebaseApp()!), 'goals', id)).catch(() => undefined);
-    if (snap?.exists()) return snap.data() as Goal;
-  }
-  return local ? JSON.parse(local) : undefined;
+export async function lookupProof(hash: string): Promise<(Registered & { createdAt?: { toDate(): Date } }) | null | undefined> {
+  const a = firebaseApp();
+  if (!a) return undefined;
+  const snap = await getDoc(doc(getFirestore(a), 'proofs', hash)).catch(() => undefined);
+  if (!snap) return undefined;
+  return snap.exists() ? (snap.data() as any) : null;
 }

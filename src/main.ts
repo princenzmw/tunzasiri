@@ -1,194 +1,309 @@
 import './style.css';
-import { parseAll, type Txn } from './lib/parse';
-import { SAMPLE } from './lib/sample';
-import { CATEGORIES, ruleCategory, summarize, redactForCloud, ksh, type Summary } from './lib/insights';
-import { configured, appCheckOn, loadFlags, saveGoal, loadGoal, DEFAULTS, type Flags } from './lib/firebase';
-import { initModels, setCloudAllowed, warmUp, onDeviceStatus, classifyParties, askPrivately, askRedacted, coachPlan, type Source } from './lib/ai';
+import { parseAny, type Txn } from './lib/parse';
+import { SAMPLE, SAMPLE_STATEMENT } from './lib/sample';
+import { PRESETS, computeAll, keptPrivate, rulesPick, months, CLAIMS, type ClaimId, type RequesterId, type ClaimValue } from './lib/proof';
+import { checkSentence, identifiers, balanceChain, commit, proofHash, shortHash, verifyExport, type Checked, type Proof } from './lib/verify';
+import { configured, appCheckOn, loadFlags, registerProof, lookupProof, DEFAULTS, type Flags } from './lib/firebase';
+import { initModels, warmUp, onDeviceStatus, pickClaims, coverNote, coverTemplate, coverPayload, type Source, type Lang, type CoverInput } from './lib/ai';
 
-const MAX_INPUT = 300_000; // ~2,000 SMS; keeps parsing instant on low-end phones
+const MAX_INPUT = 400_000;
 const $ = <T extends HTMLElement>(s: string) => document.querySelector(s) as T;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 let flags: Flags = { ...DEFAULTS };
+let requester: RequesterId = 'landlord';
 let txns: Txn[] = [];
-let aiCats: Record<string, string> = {};
-let summary: Summary | undefined;
+let checked: Checked[] = [];
+let withheld: string[] = [];
+let pickSource: Source = 'rules';
+let proof: Proof | undefined;
+let hash = '';
 let cloudAllowed = false;
 let nano = 'unknown';
+let lastPayload = '';
 const ledger = { on_device: 0, in_cloud: 0, rules: 0, cloudBytes: 0 };
 
 const nanoReady = () => nano === 'available' && configured;
-const catOf = (t: Txn) => (t.direction === 'out' && aiCats[t.party]) || ruleCategory(t);
-const LABEL: Record<Source, string> = { on_device: '🔒 On-device · Gemini Nano', in_cloud: '☁️ Cloud · redacted totals only', rules: '⚙️ Rules · no AI' };
+const preset = () => PRESETS.find((p) => p.id === requester)!;
+const LABEL: Record<Source, string> = { on_device: '🔒 On-device · Gemini Nano', in_cloud: '☁️ Cloud · redacted proof only', rules: '⚙️ Rules · no AI' };
 const PILL: Record<Source, string> = { on_device: 'ok', in_cloud: 'cloud', rules: 'warn' };
+const BADGE = { verified: ['✔ Verified', 'ok'], no_figures: ['✔ Verified', 'ok'], mismatch: ['⚠ Corrected', 'warn'], leak: ['⛔ Leak removed', 'bad'] } as const;
 
 $('#app').innerHTML = `
 <section class="hero span2">
   <div>
-    <h2>Know where your M-Pesa went, without handing your SMS to anyone.</h2>
-    <p>Hesabu reads your M-Pesa confirmation messages and coaches you to save. The AI runs <b>on your device</b> with Gemini Nano through Firebase AI Logic. The cloud is an opt-in fallback that only ever sees rounded totals.</p>
+    <h2>Share the proof, not your whole statement.</h2>
+    <p>Landlords, lenders, SACCOs and employers often ask for your full M-Pesa statement, which shows everyone you pay and everything you buy. TunzaSiri reads it <b>on your device</b>, lets Gemini Nano pick only what <i>this</i> requester needs, re-checks every number with plain code, and gives you a proof card with a verification ID.</p>
   </div>
-  <ol class="flow" aria-label="How Hesabu handles your data">
-    <li><b>1. Parse</b><span>SMS → transactions, in this tab</span></li>
-    <li><b>2. Understand</b><span>Gemini Nano on-device</span></li>
-    <li><b>3. Redact</b><span>names, phones, codes removed</span></li>
-    <li><b>4. Plan</b><span>on-device, or cloud if you allow</span></li>
+  <ol class="flow" aria-label="How TunzaSiri handles your data">
+    <li><b>1. Load</b><span>SMS, statement text or PDF, read in this tab</span></li>
+    <li><b>2. Choose</b><span>Gemini Nano picks the minimum, on-device</span></li>
+    <li><b>3. Verify</b><span>code recomputes every figure</span></li>
+    <li><b>4. Share</b><span>proof card + hash; cloud sees only the proof</span></li>
   </ol>
 </section>
 <section class="card span2">
-  <h2>1 · Paste your M-Pesa SMS</h2>
-  <p class="note">Copy confirmation messages from your phone and paste them here. Nothing is uploaded: parsing happens in this browser tab.</p>
-  <label for="sms" class="sr">M-Pesa messages</label>
-  <textarea id="sms" maxlength="${MAX_INPUT}" placeholder="SKA1B2C3D4 Confirmed. Ksh450.00 paid to ..."></textarea>
-  <div class="row"><button id="analyse">Analyse privately</button><button class="ghost" id="demo">Load demo messages</button><button class="ghost" id="clear">Clear</button><span class="note" id="parsed" role="status"></span></div>
+  <h2>1 · Who is asking?</h2>
+  <div class="presets" role="radiogroup" aria-label="Requester">${PRESETS.map((p) => `<button class="preset" role="radio" data-id="${p.id}"><b>${p.label}</b><span>${p.labelSw}</span></button>`).join('')}</div>
+  <p class="note" id="asks"></p>
+  <div class="row">
+    <label class="field" id="rentF">Proposed monthly rent (KES)<input type="number" min="0" step="500" id="rent" placeholder="e.g. 18000" /></label>
+    <label class="field" id="loanF">Loan amount (KES)<input type="number" min="0" step="500" id="loan" placeholder="e.g. 50000" /></label>
+    <label class="field grow">What exactly did they ask for? (optional)<input type="text" id="req" maxlength="300" placeholder="e.g. 6 months M-Pesa statement to confirm you can pay rent" /></label>
+  </div>
 </section>
-<section class="card"><h2>2 · Where the money went</h2><div id="kpis" class="kpis"></div><div id="bars"><p class="note">Analyse your messages to see your month.</p></div></section>
-<section class="card"><h2>Ask about your money</h2>
-  <div class="row" style="margin-top:0"><label for="q" class="sr">Question</label><input type="text" id="q" maxlength="300" placeholder="e.g. How much did I spend on transport and betting?" /><button id="ask">Ask</button></div>
-  <div class="row"><button class="ghost chip">What are my 3 biggest leaks?</button><button class="ghost chip">How much went to M-Pesa fees?</button><button class="ghost chip">Can I save KES 2,000 next month?</button></div>
-  <div class="answer" id="answer" aria-live="polite">Answers come from Gemini Nano running on this device.</div><div class="row" id="answerSrc"></div>
+<section class="card span2">
+  <h2>2 · Your evidence (stays on this device)</h2>
+  <p class="note">Paste M-Pesa confirmation SMS and/or statement text, or open the statement PDF. Nothing is uploaded: parsing and the PDF reader run in this browser tab.</p>
+  <label for="sms" class="sr">M-Pesa messages or statement text</label>
+  <textarea id="sms" maxlength="${MAX_INPUT}" placeholder="SKA1B2C3D4 Confirmed. Ksh450.00 paid to …   or   SKA1B2C3D4 2026-11-03 18:42:10 Merchant Payment to … Completed -450.00 8,210.50"></textarea>
+  <div class="row">
+    <label class="ghost filebtn">📄 Open statement PDF<input type="file" id="pdf" accept="application/pdf" /></label>
+    <input type="password" id="pdfPw" placeholder="PDF password (if any)" autocomplete="off" aria-label="PDF password" />
+    <button class="ghost" id="demo">Demo SMS</button><button class="ghost" id="demoStmt">Demo statement</button><button class="ghost" id="tamper" title="Change one amount to see the integrity check catch it">Try to fake it</button><button class="ghost" id="clear">Clear</button>
+  </div>
+  <div class="row"><button id="build">Build my proof privately</button><span class="note" id="parsed" role="status"></span></div>
 </section>
-<section class="card"><h2>3 · Your 4-week plan</h2>
-  <label class="row note toggle" style="margin-top:0"><input type="checkbox" id="cloud" /> Allow cloud fallback (only rounded category totals are sent)</label>
-  <div class="row"><label for="goalCat" class="sr">Goal category</label><select id="goalCat">${CATEGORIES.filter((c) => c !== 'Income').map((c) => `<option>${c}</option>`).join('')}</select><label for="goalAmt" class="sr">Monthly limit</label><input type="number" min="0" step="100" id="goalAmt" placeholder="Monthly limit (KES)" /><button class="ghost" id="saveGoal">Save goal</button></div>
-  <div class="row"><button id="plan">Build my plan</button><span class="note" id="goalNote" role="status"></span></div>
-  <div class="answer" id="planOut" aria-live="polite">Your plan appears here.</div><div class="row" id="planSrc"></div>
+<section class="card"><h2>3 · Proof card</h2>
+  <div id="proofWrap"><p class="note">Choose who is asking and load your evidence.</p></div>
+  <div class="row" id="proofBtns" hidden><button class="ghost" id="pdfOut">⬇ Save as PDF</button><button class="ghost" id="jsonOut">⬇ Proof file (.json)</button><button class="ghost" id="copyProof">Copy text</button></div>
+  <p class="note" id="reg" role="status"></p>
+</section>
+<section class="card"><h2>Verification log</h2>
+  <div id="vlog"><p class="note">Every figure the AI writes is recomputed from your transactions. Mismatches are corrected and flagged.</p></div>
+  <h2 style="margin-top:16px">Kept on this device</h2><div id="kept" class="kept"><p class="note">—</p></div>
+</section>
+<section class="card"><h2>4 · Cover note</h2>
+  <div class="row" style="margin-top:0"><label for="lang" class="sr">Language</label><select id="lang"><option value="en">English</option><option value="sw">Kiswahili</option></select><button id="cover">Draft cover note</button></div>
+  <label class="row note toggle"><input type="checkbox" id="cloud" /> Allow cloud fallback for the note (it only sees the proof facts above)</label>
+  <div class="answer" id="note" aria-live="polite">Your note is drafted from the proof only, never from your transactions.</div>
+  <div class="row" id="noteSrc"></div>
 </section>
 <section class="card"><h2>Privacy ledger</h2>
-  <div class="kpis three" id="ledger"></div>
-  <details open><summary class="note">Exactly what may leave this device</summary><pre id="redacted">Analyse messages first.</pre></details>
+  <div id="ledger" class="kpis three"></div>
+  <p class="note">Raw transactions are only ever seen by the parser, the verifier and Gemini Nano on this device. Only the proof facts can reach the cloud, and only for the cover note, and only if you allow it.</p>
+  <details><summary class="note">Exactly what was last sent to the cloud</summary><pre id="sent">Nothing yet.</pre></details>
 </section>
-<section class="card span2"><h2>Transactions <span class="note" id="aiNote"></span></h2><div class="scroll"><table id="tbl"><tr><td class="note">No transactions yet.</td></tr></table></div></section>`;
+<section class="card span2" id="verifySec"><h2>For recipients · Check a TunzaSiri proof</h2>
+  <p class="note">Got a TunzaSiri proof file? Paste it here. The hash is recomputed in your browser; if anything was edited after it was issued, it will not match.</p>
+  <label for="vin" class="sr">Proof file contents</label><textarea id="vin" class="short" placeholder='{"proof":{…},"hash":"…"}'></textarea>
+  <div class="row"><button class="ghost" id="vbtn">Check proof</button><span id="vout" role="status"></span></div>
+</section>`;
 
-function toast(msg: string) {
-  const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.append(t);
-  setTimeout(() => t.remove(), 4000);
-}
-
+// ---------- status & ledger ----------
 function setStatus() {
-  const dev: [string, string] =
-    nano === 'available' ? ['ok', '🔒 Gemini Nano ready'] :
-    nano === 'downloadable' || nano === 'downloading' ? ['warn', 'Gemini Nano: click Analyse to download'] :
-    ['warn', 'No on-device model here'];
-  const items: [string, string][] = [dev,
-    configured ? ['ok', appCheckOn() ? 'Firebase AI Logic · App Check' : 'Firebase AI Logic · App Check missing'] : ['warn', 'Firebase not configured: offline demo'],
-    cloudAllowed ? ['cloud', '☁️ Cloud fallback ON (redacted)'] : ['ok', 'Cloud OFF']];
-  $('#status').innerHTML = items.map(([c, t]) => `<span class="pill ${c}">${esc(t)}</span>`).join('');
+  const nanoTxt = nanoReady() ? 'Gemini Nano ready' : nano === 'downloadable' || nano === 'downloading' ? 'Gemini Nano: tap Build to download' : !configured ? 'Gemini Nano: connect Firebase' : 'Gemini Nano unavailable → rules';
+  $('#status').innerHTML = [
+    `<span class="pill ${nanoReady() ? 'ok' : 'warn'}">${esc(nanoTxt)}</span>`,
+    `<span class="pill ${configured ? 'ok' : 'warn'}">${configured ? 'Firebase connected' : 'Offline demo mode'}</span>`,
+    configured ? `<span class="pill ${appCheckOn() ? 'ok' : 'warn'}">${appCheckOn() ? 'App Check on' : 'App Check off'}</span>` : '',
+    `<span class="pill ${cloudAllowed ? 'cloud' : 'ok'}">${cloudAllowed ? 'Cloud note allowed' : 'Cloud off'}</span>`,
+  ].join('');
 }
-
 function renderLedger() {
-  $('#ledger').innerHTML = [['On-device answers', ledger.on_device], ['Cloud answers', ledger.in_cloud], ['Bytes of personal data sent', 0]]
-    .map(([k, v]) => `<div class="kpi"><b>${v}</b><span>${k}</span></div>`).join('') +
-    `<p class="note" style="grid-column:1/-1;margin:4px 0 0">Redacted summary bytes sent to the cloud so far: ${ledger.cloudBytes}</p>`;
+  $('#ledger').innerHTML = `<div class="kpi"><b>${ledger.on_device}</b><span>🔒 on-device AI calls</span></div><div class="kpi"><b>${ledger.in_cloud}</b><span>☁️ cloud calls (${ledger.cloudBytes} bytes)</span></div><div class="kpi"><b>${ledger.rules}</b><span>⚙️ rules fallbacks</span></div>`;
+  $('#sent').textContent = lastPayload || 'Nothing yet.';
+}
+const tick = (s: Source) => { ledger[s]++; renderLedger(); };
+function toast(msg: string) {
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; t.setAttribute('role', 'status');
+  document.body.append(t); setTimeout(() => t.remove(), 2600);
+}
+async function busy(btn: HTMLButtonElement, fn: () => Promise<void>) {
+  const label = btn.textContent; btn.disabled = true; btn.textContent = '…';
+  try { await fn(); } catch (e) { console.error(e); toast('Something went wrong. Your data stayed on this device.'); }
+  finally { btn.disabled = false; btn.textContent = label; }
 }
 
-function record(src: Source, sentBytes = 0) { ledger[src]++; ledger.cloudBytes += src === 'in_cloud' ? sentBytes : 0; renderLedger(); }
-
-function render() {
-  summary = summarize(txns, catOf);
-  const s = summary;
-  $('#parsed').textContent = txns.length ? `${txns.length} transactions parsed on-device · ${s.from} → ${s.to}` : 'No M-Pesa confirmations found. Each message should start with its code, e.g. "SKA1B2C3D4 Confirmed."';
-  $('#kpis').innerHTML = [['Money in', ksh(s.income)], ['Money out', ksh(s.spend)], ['M-Pesa fees', ksh(s.fees)], ['Late-night spend', ksh(s.lateNightSpend)]]
-    .map(([k, v]) => `<div class="kpi"><b>${v}</b><span>${k}</span></div>`).join('');
-  const entries = Object.entries(s.byCategory).sort((a, b) => b[1] - a[1]);
-  const max = Math.max(1, ...entries.map((e) => e[1]));
-  $('#bars').innerHTML = entries.map(([c, v]) => `<div class="bar"><span>${esc(c)}</span><i style="width:${(v / max) * 100}%"></i><em>${ksh(v)} · ${Math.round((v / Math.max(1, s.spend)) * 100)}%</em></div>`).join('') || '<p class="note">No spending yet.</p>';
-  $('#tbl').innerHTML = '<tr><th>Date</th><th>Party</th><th>Type</th><th>Category</th><th class="n">KES</th><th class="n">Fee</th></tr>' + [...txns].reverse().map((t) =>
-    `<tr><td>${t.date ?? ''} ${t.time ?? ''}</td><td>${esc(t.party || '—')}</td><td>${t.kind}</td><td><span class="tag ${aiCats[t.party] ? 'ai' : ''}">${esc(catOf(t))}${aiCats[t.party] ? ' ✦' : ''}</span></td><td class="n ${t.direction === 'in' ? 'in' : ''}">${t.direction === 'in' ? '+' : '−'}${t.amount.toLocaleString('en-KE')}</td><td class="n">${t.fee ? t.fee : ''}</td></tr>`).join('');
-  $('#aiNote').textContent = Object.keys(aiCats).length ? `✦ = categorised by Gemini Nano on-device (${Object.keys(aiCats).length} merchants)` : '';
-  $('#redacted').textContent = JSON.stringify(redactForCloud(s), null, 2);
+// ---------- requester ----------
+function setRequester(id: RequesterId) {
+  requester = id;
+  document.querySelectorAll<HTMLButtonElement>('.preset').forEach((b) => { const on = b.dataset.id === id; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
+  $('#asks').textContent = preset().asks;
+  $('#rentF').hidden = id !== 'landlord' && id !== 'custom';
+  $('#loanF').hidden = id !== 'lender';
 }
+document.querySelectorAll<HTMLButtonElement>('.preset').forEach((b) => (b.onclick = () => setRequester(b.dataset.id as RequesterId)));
 
-function factsForModel(): string {
-  const s = summary!;
-  return [
-    `Period: ${s.from} to ${s.to}. Money in ${s.income}. Money out ${s.spend}. M-Pesa fees ${s.fees}. Late-night spend ${s.lateNightSpend}.`,
-    'By category: ' + Object.entries(s.byCategory).map(([k, v]) => `${k} ${v}`).join('; '),
-    'Top payees: ' + s.topParties.map((p) => `${p.party} ${p.total} (${p.n}x)`).join('; '),
-    'Transactions: ' + txns.slice(-60).map((t) => `${t.date} ${t.direction === 'in' ? '+' : '-'}${t.amount} ${t.party || t.kind} [${catOf(t)}] fee ${t.fee}`).join(' | '),
-  ].join('\n');
-}
+// ---------- build ----------
+const num = (sel: string) => Math.max(0, Number($<HTMLInputElement>(sel).value) || 0) || undefined;
 
-async function busy<T>(btn: HTMLButtonElement, fn: () => Promise<T>): Promise<T | undefined> {
-  if (btn.disabled) return;
-  const label = btn.textContent; btn.disabled = true; btn.textContent = 'Working…';
-  try { return await fn(); } catch (e) { toast('Something went wrong: ' + (e as Error).message); } finally { btn.disabled = false; btn.textContent = label; }
-}
+async function build() {
+  const text = $<HTMLTextAreaElement>('#sms').value.slice(0, MAX_INPUT);
+  txns = parseAny(text);
+  const sms = txns.filter((t) => t.source === 'sms').length;
+  const chain = balanceChain(txns);
+  $('#parsed').innerHTML = txns.length
+    ? `${txns.length} transactions (${sms} SMS, ${txns.length - sms} statement rows) · ${months(txns).length} months · ` +
+      (chain.breaks.length ? `<span class="badge warn">⚠ balance chain broken at ${chain.breaks.length} point(s): missing or edited messages</span>` : `<span class="badge ok">✔ balance chain intact (${chain.checked} links)</span>`)
+    : 'No M-Pesa transactions found. Check the format, or try the demo.';
+  if (!txns.length) return;
 
-async function analyse() {
-  const raw = $<HTMLTextAreaElement>('#sms').value.slice(0, MAX_INPUT);
-  nano = await warmUp(); // user gesture: may download Gemini Nano on first use
-  setStatus();
-  txns = parseAll(raw);
-  aiCats = {};
-  render();
-  if (!nanoReady() || !txns.length) return;
-  const unknown = [...new Set(txns.filter((t) => t.direction === 'out' && t.party && ruleCategory(t) === 'Other').map((t) => t.party))].slice(0, 40);
-  const res = await classifyParties(unknown);
-  if (res) { aiCats = res.value; record(res.source); render(); }
-}
+  // Gesture-bound warm-up so Chrome may download Gemini Nano.
+  if (configured && nano !== 'available' && nano !== 'unsupported') { nano = await warmUp(); setStatus(); }
 
-function rulesAnswer(q: string): string {
-  const s = summary!; const ql = q.toLowerCase();
-  const hits = CATEGORIES.filter((c) => ql.includes(c.split(' ')[0].toLowerCase()));
-  if (/fee|cost|charge/.test(ql)) return `You paid ${ksh(s.fees)} in M-Pesa transaction fees.`;
-  if (hits.length) return hits.map((c) => `${c}: ${ksh(s.byCategory[c] ?? 0)}`).join('\n');
-  const top = Object.entries(s.byCategory).sort((a, b) => b[1] - a[1]).slice(0, 3);
-  return 'Biggest categories: ' + top.map(([c, v]) => `${c} ${ksh(v)}`).join(', ') + '.';
-}
+  const ctx = { txns, rentKES: num('#rent'), loanKES: num('#loan') };
+  const req = $<HTMLInputElement>('#req').value.trim();
+  const all = computeAll(CLAIMS.map((c) => c.id), ctx);           // every fact the data supports, computed by code
+  const ids = identifiers(txns);
+  let picked: { id: ClaimId; sentence: string }[] | undefined;
+  withheld = [];
 
-async function ask(q: string) {
-  if (!summary || !txns.length) { $('#answer').textContent = 'Paste and analyse your messages first.'; return; }
-  const out = $('#answer'); out.textContent = '';
-  let src: Source | undefined;
-  if (nanoReady()) src = await askPrivately(q, factsForModel(), (t) => { out.textContent += t; });
-  if (!src && cloudAllowed && configured) {
-    const red = redactForCloud(summary);
-    src = await askRedacted(q, red, (t) => { out.textContent += t; });
-    if (src) record(src, JSON.stringify(red).length);
-  } else if (src) record(src);
-  if (!src) { out.textContent = rulesAnswer(q); src = 'rules'; record(src); }
-  $('#answerSrc').innerHTML = `<span class="pill ${PILL[src]}">${LABEL[src]}</span>`;
-}
-
-async function plan() {
-  if (!summary || !txns.length) { $('#planOut').textContent = 'Paste and analyse your messages first.'; return; }
-  const g = `${$<HTMLSelectElement>('#goalCat').value} at most KES ${$<HTMLInputElement>('#goalAmt').value || 'a lower amount'} per month`;
-  const out = $('#planOut'); out.textContent = '';
-  const red = redactForCloud(summary);
-  let src: Source | undefined;
-  if (configured && (nanoReady() || cloudAllowed)) src = await coachPlan(red, g, (t) => { out.textContent += t; });
-  if (src) record(src, JSON.stringify(red).length);
-  if (!src) {
-    const s = summary; const top = Object.entries(s.byCategory).sort((a, b) => b[1] - a[1]);
-    out.textContent = `Week 1 · Cap ${top[0]?.[0] ?? 'your top category'} at ${ksh(((top[0]?.[1] ?? 0) * 0.8) / 4)} a week (20% less).\nWeek 2 · Batch small sends to cut fees (you paid ${ksh(s.fees)}).\nWeek 3 · On payday, move ${ksh(Math.max(500, s.income * 0.1))} to locked savings first.\nWeek 4 · Review your goal: ${g}.`;
-    src = 'rules'; record(src);
+  if (nanoReady()) {
+    const r = await pickClaims(`${preset().label}${ctx.rentKES ? `, proposed rent KES ${ctx.rentKES}` : ''}${ctx.loanKES ? `, loan KES ${ctx.loanKES}` : ''}`, req, all);
+    if (r) { picked = r.value.claims; withheld = r.value.withheld; pickSource = r.source; tick(r.source); }
   }
-  $('#planSrc').innerHTML = `<span class="pill ${PILL[src]}">${LABEL[src]}</span>`;
+  if (!picked) {
+    const want = requester === 'custom' ? rulesPick(req, ctx.rentKES) : preset().claims;
+    picked = want.map((id) => ({ id, sentence: '' }));
+    pickSource = 'rules'; tick('rules');
+  }
+  if (!picked.some((p) => p.id === 'period')) picked.unshift({ id: 'period', sentence: '' });
+  const byId = new Map(all.map((c) => [c.id, c] as [ClaimId, ClaimValue]));
+  checked = picked.filter((p) => byId.has(p.id)).map((p) => checkSentence(byId.get(p.id)!, p.sentence, ids));
+  const k = keptPrivate(txns);
+  if (!withheld.length) withheld = ['who you send money to and receive it from', 'individual transactions and times', 'spending categories'];
+
+  const salt = localStorage.getItem('tunzasiri.salt') ?? crypto.getRandomValues(new Uint32Array(4)).join('-');
+  localStorage.setItem('tunzasiri.salt', salt);
+  proof = {
+    v: 1, app: 'TunzaSiri',
+    requester: { type: requester, label: preset().label },
+    issued: new Date().toISOString().slice(0, 10),
+    claims: checked.map((c) => ({ id: c.claim.id, label: c.claim.label, value: c.claim.value, unit: c.claim.unit, text: c.final, badge: c.badge })),
+    integrity: { transactions: txns.length, chainChecked: chain.checked, chainBreaks: chain.breaks.length },
+    sourceCommitment: await commit(txns, salt),
+  };
+  hash = await proofHash(proof);
+  renderProof(); renderLog(k);
+  $('#reg').textContent = '';
+  if (configured) {
+    const ok = await registerProof(hash, { requester, claims: proof.claims.length, issued: proof.issued });
+    $('#reg').textContent = ok ? `Proof ID registered (hash only) so the recipient can confirm it was issued on ${proof.issued}.` : '';
+  }
 }
 
-$('#demo').onclick = () => { $<HTMLTextAreaElement>('#sms').value = SAMPLE; busy($<HTMLButtonElement>('#analyse'), analyse); };
-$('#clear').onclick = () => { $<HTMLTextAreaElement>('#sms').value = ''; txns = []; aiCats = {}; render(); };
-$('#analyse').onclick = (e) => busy(e.currentTarget as HTMLButtonElement, analyse);
-$('#ask').onclick = (e) => busy(e.currentTarget as HTMLButtonElement, () => ask($<HTMLInputElement>('#q').value.trim() || 'Summarise my month'));
-$<HTMLInputElement>('#q').onkeydown = (e) => { if (e.key === 'Enter') $('#ask').click(); };
-document.querySelectorAll<HTMLButtonElement>('.chip').forEach((b) => (b.onclick = () => { $<HTMLInputElement>('#q').value = b.textContent!; $('#ask').click(); }));
-$('#plan').onclick = (e) => busy(e.currentTarget as HTMLButtonElement, plan);
-$<HTMLInputElement>('#cloud').onchange = (e) => { cloudAllowed = (e.target as HTMLInputElement).checked; setCloudAllowed(flags, cloudAllowed); setStatus(); };
-$('#saveGoal').onclick = (e) => busy(e.currentTarget as HTMLButtonElement, async () => {
-  const synced = await saveGoal({ category: $<HTMLSelectElement>('#goalCat').value, monthlyLimitKES: Math.max(0, Number($<HTMLInputElement>('#goalAmt').value) || 0) });
-  $('#goalNote').textContent = synced ? 'Goal saved (anonymous Firestore sync).' : 'Goal saved on this device.';
-});
+function renderProof() {
+  if (!proof) return;
+  $('#proofWrap').innerHTML = `
+  <article class="proof" id="proofCard">
+    <header><span class="logo sm">TS</span><div><b>Verified financial summary</b><span>for: ${esc(proof.requester.label)} · issued ${proof.issued}</span></div></header>
+    <ul>${checked.map((c) => `<li><span class="badge ${BADGE[c.badge][1]}">${BADGE[c.badge][0]}</span><div><small>${esc(c.claim.label)}</small>${esc(c.final)}</div></li>`).join('')}</ul>
+    <p class="withheld"><b>Deliberately not shared:</b> ${withheld.map(esc).join('; ')}.</p>
+    <p class="integ">${proof.integrity.chainBreaks ? `⚠ ${proof.integrity.chainBreaks} balance-chain break(s) in the source data` : `✔ Balance chain intact across ${proof.integrity.transactions} transactions`} · figures recomputed by code, rounded to KES 100.</p>
+    <footer><div><small>Proof ID</small><b class="mono">${shortHash(hash)}</b></div><div class="mono tiny">sha256 ${hash}</div></footer>
+    <p class="tiny">Checked with TunzaSiri. M-PESA is a trademark of Safaricom PLC; TunzaSiri is independent and not affiliated with Safaricom PLC.</p>
+  </article>`;
+  $('#proofBtns').hidden = false;
+}
+
+function renderLog(k: ReturnType<typeof keptPrivate>) {
+  $('#vlog').innerHTML = `<p class="note">Chosen by: <span class="pill ${PILL[pickSource]}">${LABEL[pickSource]}</span></p>
+  <table><thead><tr><th>Fact</th><th>AI wrote</th><th>Code recomputed</th><th></th></tr></thead><tbody>${checked.map((c) => `<tr>
+    <td>${esc(c.claim.label)}</td><td>${c.sentence ? esc(c.sentence) : '<span class="note">(rules: no AI text)</span>'}${c.bad.length ? `<br><span class="note">unsupported: ${c.bad.join(', ')}</span>` : ''}${c.leaks.length ? `<br><span class="note">identifiers removed: ${c.leaks.length}</span>` : ''}</td>
+    <td class="n">${c.claim.unit === 'KES' ? 'KES ' : ''}${c.claim.value.toLocaleString('en-US')}${c.claim.unit === '%' ? '%' : c.claim.unit === 'months' ? ' mo' : ''}<br><span class="note">${c.claim.rows.length} rows</span></td>
+    <td><span class="badge ${BADGE[c.badge][1]}">${BADGE[c.badge][0]}</span></td></tr>`).join('')}</tbody></table>`;
+  $('#kept').innerHTML = [
+    [k.counterparties, 'names of people & businesses'], [k.personalTransfers, 'personal transfers'], [k.health, 'health payments'],
+    [k.religion, 'church / mosque payments'], [k.betting, 'betting payments'], [k.transactions, 'individual transactions'],
+  ].map(([n, l]) => `<div class="kpi"><b>${n}</b><span>${l}</span></div>`).join('');
+}
+
+// ---------- cover note ----------
+function coverInput(): CoverInput | undefined {
+  if (!proof) return undefined;
+  const period = checked.find((c) => c.claim.id === 'period')?.claim.display.replace(/,.*$/, ')').replace(/\s*\(.*$/, '') ?? '';
+  return { requester: preset().label.toLowerCase(), lang: $<HTMLSelectElement>('#lang').value as Lang, period, hash: shortHash(hash),
+    claims: checked.filter((c) => c.claim.id !== 'period').map((c) => ({ label: c.claim.label, text: c.final })) };
+}
+async function cover() {
+  const i = coverInput();
+  if (!i) { toast('Build your proof first.'); return; }
+  const out = $('#note'); out.textContent = '';
+  let src: Source | undefined;
+  if (configured && (nanoReady() || cloudAllowed)) {
+    initModels(flags, cloudAllowed);
+    src = await coverNote(i, (t) => (out.textContent += t));
+    if (src === 'in_cloud') { lastPayload = JSON.stringify(coverPayload(i), null, 2); ledger.cloudBytes += new TextEncoder().encode(lastPayload).length; }
+  }
+  if (!src) { out.textContent = coverTemplate(i); src = 'rules'; }
+  tick(src);
+  $('#noteSrc').innerHTML = `<span class="pill ${PILL[src]}">${LABEL[src]}</span><button class="ghost" id="copyNote">Copy note</button>`;
+  $('#copyNote').onclick = () => navigator.clipboard?.writeText(out.textContent ?? '').then(() => toast('Note copied.'));
+}
+
+// ---------- export ----------
+function proofText() {
+  if (!proof) return '';
+  return [`Verified financial summary for: ${proof.requester.label} (issued ${proof.issued})`, ...checked.map((c) => `✔ ${c.claim.label}: ${c.final}`),
+    `Not shared: ${withheld.join('; ')}.`, `Proof ID: ${shortHash(hash)} (sha256 ${hash})`, 'Checked with TunzaSiri. Not affiliated with Safaricom PLC.'].join('\n');
+}
+function download(name: string, body: string, type: string) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([body], { type })); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ---------- recipient verification ----------
+async function verifyPasted() {
+  const r = await verifyExport($<HTMLTextAreaElement>('#vin').value);
+  let reg = '';
+  if (r.ok && r.hash) {
+    const rec = await lookupProof(r.hash).catch(() => undefined);
+    if (rec) reg = ` Registered as issued on ${esc(rec.issued)}.`;
+    else if (rec === null) reg = ' Not found in the registry.';
+  }
+  $('#vout').innerHTML = r.ok
+    ? `<span class="badge ok">✔ Authentic</span> ${esc(shortHash(r.hash!))}: ${r.proof!.claims.length} facts for ${esc(r.proof!.requester.label)}, unchanged since ${esc(r.proof!.issued)}.${reg}`
+    : `<span class="badge bad">✖ Not valid</span> ${esc(r.reason ?? '')}`;
+}
+
+// ---------- wiring ----------
+$('#demo').onclick = () => { $<HTMLTextAreaElement>('#sms').value = SAMPLE; toast('Loaded 3 months of synthetic SMS (fake names and numbers).'); };
+$('#demoStmt').onclick = () => { $<HTMLTextAreaElement>('#sms').value = SAMPLE_STATEMENT; toast('Loaded a synthetic statement (fake names and numbers).'); };
+$('#tamper').onclick = () => {
+  const ta = $<HTMLTextAreaElement>('#sms');
+  if (!ta.value) ta.value = SAMPLE;
+  ta.value = ta.value.replace(/You have received Ksh42,500\.00/, 'You have received Ksh82,500.00').replace(/Funds received from - KIBO DESIGN STUDIO LTD Completed 42500\.00/, 'Funds received from - KIBO DESIGN STUDIO LTD Completed 82500.00');
+  toast("Changed October's salary from 42,500 to 82,500. Build again and watch the integrity check.");
+};
+$('#clear').onclick = () => { $<HTMLTextAreaElement>('#sms').value = ''; txns = []; proof = undefined; $('#proofWrap').innerHTML = '<p class="note">Cleared.</p>'; $('#proofBtns').hidden = true; $('#parsed').textContent = ''; };
+$<HTMLInputElement>('#pdf').onchange = async (e) => {
+  const f = (e.target as HTMLInputElement).files?.[0];
+  if (!f) return;
+  const { pdfText, NeedsPassword } = await import('./lib/pdf');
+  try {
+    const t = await pdfText(f, $<HTMLInputElement>('#pdfPw').value || undefined);
+    $<HTMLTextAreaElement>('#sms').value = t;
+    toast(`Read ${f.name} on this device.`);
+  } catch (err) {
+    toast(err instanceof NeedsPassword ? (err.message === 'wrong' ? 'Wrong PDF password.' : 'This PDF is locked: type its password, then choose the file again.') : 'Could not read that PDF.');
+  } finally { $<HTMLInputElement>('#pdfPw').value = ''; (e.target as HTMLInputElement).value = ''; }
+};
+$('#build').onclick = (e) => busy(e.currentTarget as HTMLButtonElement, build);
+$('#cover').onclick = (e) => busy(e.currentTarget as HTMLButtonElement, cover);
+$<HTMLInputElement>('#cloud').onchange = (e) => { cloudAllowed = (e.target as HTMLInputElement).checked; initModels(flags, cloudAllowed); setStatus(); };
+$('#pdfOut').onclick = () => window.print();
+$('#jsonOut').onclick = () => proof && download(`tunzasiri-proof-${hash.slice(0, 8)}.json`, JSON.stringify({ proof, hash }, null, 2), 'application/json');
+$('#copyProof').onclick = () => navigator.clipboard?.writeText(proofText()).then(() => toast('Proof copied.'));
+$('#vbtn').onclick = (e) => busy(e.currentTarget as HTMLButtonElement, verifyPasted);
 
 (async () => {
+  setRequester('landlord');
   renderLedger();
   flags = await loadFlags();
-  cloudAllowed = flags.allow_cloud_coach_default;
+  cloudAllowed = flags.allow_cloud_default;
   $<HTMLInputElement>('#cloud').checked = cloudAllowed;
-  initModels(flags);
+  initModels(flags, cloudAllowed);
   nano = await onDeviceStatus();
   setStatus();
-  const g = await loadGoal().catch(() => undefined);
-  if (g) { $<HTMLSelectElement>('#goalCat').value = g.category; $<HTMLInputElement>('#goalAmt').value = String(g.monthlyLimitKES || ''); }
-  if (new URLSearchParams(location.search).has('demo')) $('#demo').click();
+  const q = new URLSearchParams(location.search);
+  if (q.has('demo')) {
+    const who = (q.get('demo') || 'landlord') as RequesterId;
+    setRequester(PRESETS.some((p) => p.id === who) ? who : 'landlord');
+    $<HTMLInputElement>('#rent').value = '18000'; $<HTMLInputElement>('#loan').value = '50000';
+    $<HTMLTextAreaElement>('#sms').value = q.has('statement') ? SAMPLE_STATEMENT : SAMPLE;
+    if (q.has('tamper')) $('#tamper').click();
+    $('#build').click();
+    if (q.has('note')) setTimeout(() => $('#cover').click(), 600);
+  }
 })();

@@ -1,0 +1,118 @@
+// Deterministic verification: recompute, compare, detect leaks, check the balance chain, hash the proof.
+import type { Txn } from './parse';
+import type { ClaimValue, RequesterId } from './proof';
+
+export type Badge = 'verified' | 'mismatch' | 'leak' | 'no_figures';
+export interface Checked { claim: ClaimValue; sentence: string; badge: Badge; found: number[]; bad: number[]; leaks: string[]; final: string }
+
+/** Pull every figure out of free text: "KES 42,500", "Ksh 42.5k", "42,500", "36%", "3 of 3 months". */
+export function extractNumbers(text: string): { n: number; pct: boolean }[] {
+  const out: { n: number; pct: boolean }[] = [];
+  const re = /(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(k\b|K\b|%|percent|asilimia)?/g;
+  for (const m of text.matchAll(re)) {
+    let n = Number(m[1].replace(/,/g, ''));
+    const suf = (m[2] ?? '').toLowerCase();
+    if (suf === 'k') n *= 1000;
+    const prev = text.slice(Math.max(0, (m.index ?? 0) - 8), m.index);
+    const isYear = !m[1].includes(',') && n >= 2000 && n <= 2100 && !/(kes|ksh|sh)\s*$/i.test(prev);
+    if (isYear) continue;
+    out.push({ n, pct: suf === '%' || suf === 'percent' || suf === 'asilimia' });
+  }
+  return out;
+}
+
+const close = (a: number, b: number, rounding: number) => Math.abs(a - b) <= Math.max(Math.abs(b) * 0.01, rounding / 2, 0.5);
+
+/** Anything identifying from the raw data that must never appear in a shared proof. */
+export function identifiers(txns: Txn[]): string[] {
+  const s = new Set<string>();
+  for (const t of txns) {
+    s.add(t.code);
+    if (t.account && t.account.length >= 4) s.add(t.account);
+    for (const w of (t.party ?? '').split(/\s+-\s+/)) if (w.trim().length >= 4 && !/^airtime$/i.test(w.trim())) s.add(w.trim());
+    for (const p of t.raw.match(/\b(?:\+?254|0)7\d{8}\b|\b0?7\d\d\*+\d\d\b/g) ?? []) s.add(p);
+  }
+  return [...s];
+}
+
+const PHONE = /(?:\+?254|0)\s?7\d{2}\s?\d{3}\s?\d{3}\b/g;
+const CODE = /\b[A-Z]{2,3}[A-Z0-9]{7,8}\b/g;
+
+export function findLeaks(text: string, ids: string[]): string[] {
+  const low = text.toLowerCase();
+  const hits = ids.filter((i) => low.includes(i.toLowerCase()));
+  for (const m of text.match(PHONE) ?? []) hits.push(m);
+  for (const m of text.match(CODE) ?? []) if (/\d/.test(m)) hits.push(m);
+  return [...new Set(hits)];
+}
+
+export function redact(text: string, leaks: string[]): string {
+  let t = text;
+  for (const l of leaks.sort((a, b) => b.length - a.length)) t = t.split(new RegExp(l.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')).join('███');
+  return t.replace(PHONE, '███');
+}
+
+/** Check one AI-written sentence against the recomputed claim. The deterministic display always wins. */
+export function checkSentence(claim: ClaimValue, sentence: string, ids: string[]): Checked {
+  const s = (sentence ?? '').trim();
+  const leaks = findLeaks(s, ids);
+  const found = extractNumbers(s);
+  const allowed = [claim.value, ...claim.also];
+  const bad = found.filter(({ n, pct }) => {
+    if (pct && claim.unit !== '%') return true;
+    return !allowed.some((a) => close(n, a, claim.unit === 'KES' || a >= 1000 ? claim.rounding : 1));
+  }).map((x) => x.n);
+  const badge: Badge = leaks.length ? 'leak' : bad.length ? 'mismatch' : found.length ? 'verified' : 'no_figures';
+  const final = badge === 'verified' || badge === 'no_figures' ? s || claim.display : claim.display;
+  return { claim, sentence: s, badge, found: found.map((x) => x.n), bad, leaks, final };
+}
+
+/** Balance chain: each balance must equal the previous one ± amount − fee. Breaks mean missing or edited messages. */
+export function balanceChain(txns: Txn[]): { checked: number; breaks: { code: string; expected: number; got: number }[] } {
+  const withBal = txns.filter((t) => t.balance != null);
+  const breaks: { code: string; expected: number; got: number }[] = [];
+  for (let i = 1; i < withBal.length; i++) {
+    const p = withBal[i - 1], t = withBal[i];
+    const expected = Math.round((p.balance! + (t.direction === 'in' ? t.amount : -(t.amount + t.fee))) * 100) / 100;
+    if (Math.abs(expected - t.balance!) > 0.5) breaks.push({ code: t.code, expected, got: t.balance! });
+  }
+  return { checked: Math.max(0, withBal.length - 1), breaks };
+}
+
+// ---- Proof object + hashing ----------------------------------------------------------
+export interface Proof {
+  v: 1;
+  app: 'TunzaSiri';
+  requester: { type: RequesterId; label: string };
+  issued: string;                 // yyyy-mm-dd
+  claims: { id: string; label: string; value: number; unit: string; text: string; badge: Badge }[];
+  integrity: { transactions: number; chainChecked: number; chainBreaks: number };
+  sourceCommitment: string;       // salted SHA-256 of the raw rows; salt stays with the owner
+}
+
+/** Stable JSON: sorted keys, so the same proof always hashes the same. */
+export function canonical(x: unknown): string {
+  if (Array.isArray(x)) return '[' + x.map(canonical).join(',') + ']';
+  if (x && typeof x === 'object') return '{' + Object.keys(x).sort().map((k) => JSON.stringify(k) + ':' + canonical((x as any)[k])).join(',') + '}';
+  return JSON.stringify(x);
+}
+
+export async function sha256(s: string): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export const sourceString = (txns: Txn[]) => txns.map((t) => `${t.code}:${t.date}:${t.direction}:${t.amount.toFixed(2)}`).join('|');
+export const commit = (txns: Txn[], salt: string) => sha256(salt + '|' + sourceString(txns));
+export const proofHash = (p: Proof) => sha256(canonical(p));
+export const shortHash = (h: string) => 'TS-' + h.slice(0, 4).toUpperCase() + '-' + h.slice(4, 8).toUpperCase() + '-' + h.slice(8, 12).toUpperCase();
+
+/** Recipient side: does the pasted proof match its hash? */
+export async function verifyExport(json: string): Promise<{ ok: boolean; hash?: string; reason?: string; proof?: Proof }> {
+  try {
+    const { proof, hash } = JSON.parse(json) as { proof: Proof; hash: string };
+    if (!proof || !hash) return { ok: false, reason: 'Not a TunzaSiri proof file.' };
+    const h = await proofHash(proof);
+    return h === hash ? { ok: true, hash, proof } : { ok: false, hash: h, reason: 'The proof was changed after it was issued (hash does not match).', proof };
+  } catch { return { ok: false, reason: 'Could not read that file as JSON.' }; }
+}

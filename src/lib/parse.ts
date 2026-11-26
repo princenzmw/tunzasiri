@@ -1,4 +1,5 @@
-// Deterministic M-Pesa SMS parser. Runs 100% in the browser; no AI, no network.
+// Deterministic parsers for M-Pesa confirmation SMS and M-Pesa statement text.
+// Runs 100% in the browser; no AI, no network. The verifier trusts ONLY these rows.
 export type Kind = 'received' | 'sent' | 'paybill' | 'till' | 'withdraw' | 'deposit' | 'airtime' | 'reversal' | 'other';
 
 export interface Txn {
@@ -13,6 +14,7 @@ export interface Txn {
   balance?: number;
   fee: number;
   raw: string;
+  source?: 'sms' | 'statement';
 }
 
 const money = (s: string | undefined): number =>
@@ -68,13 +70,13 @@ export function parseMessage(raw: string): Txn | null {
     return { ...base, kind: 'sent', amount: money(m[1]), direction: 'out', party: clean(m[2].replace(/\s+\d{9,12}$|\s+0\d{9}$/, '')) };
   }
   if ((m = text.match(new RegExp(String.raw`${DATE}\s*Withdraw\s+${AMT}\s+from\s+(.+?)\s+New`, 'i')))) {
-    return { ...base, kind: 'withdraw', amount: money(m[7]), direction: 'out', party: clean(m[8]) };
+    return { ...base, kind: 'withdraw', amount: money(m[7]), direction: 'out', party: clean(m[8].replace(/^\d{5,7}\s*-\s*/, '')) };
   }
   if ((m = text.match(new RegExp(String.raw`${DATE}\s*Give\s+${AMT}\s+cash to\s+(.+?)\s+New`, 'i')))) {
     return { ...base, kind: 'deposit', amount: money(m[7]), direction: 'in', party: clean(m[8]) };
   }
   if ((m = text.match(new RegExp(String.raw`You bought\s+${AMT}\s+of airtime`, 'i')))) {
-    return { ...base, kind: 'airtime', amount: money(m[1]), direction: 'out', party: 'Safaricom airtime' };
+    return { ...base, kind: 'airtime', amount: money(m[1]), direction: 'out', party: 'Airtime' };
   }
   m = text.match(new RegExp(AMT, 'i'));
   return { ...base, kind: 'other', amount: money(m?.[1]), direction: 'out', party: '' };
@@ -85,7 +87,72 @@ export function parseAll(blob: string): Txn[] {
   const out: Txn[] = [];
   for (const msg of splitMessages(blob)) {
     const t = parseMessage(msg);
-    if (t && !seen.has(t.code)) { seen.add(t.code); out.push(t); }
+    if (t && !seen.has(t.code)) { seen.add(t.code); out.push({ ...t, source: 'sms' }); }
   }
-  return out.sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`));
+  return sortTxns(out);
+}
+
+const sortTxns = (a: Txn[]) => a.sort((x, y) => `${x.date}${x.time}`.localeCompare(`${y.date}${y.time}`));
+
+/*
+ * M-Pesa full statement (PDF exported to text). Rows look like:
+ *   SKA0A1B2C3 2026-11-01 09:05:12 Funds received from - 0712******78 JANE WANJIKU Completed 15,000.00 15,320.00
+ *   SKA1B2C3D4 2026-11-03 18:42:10 Merchant Payment to 512233 - NAIVAS WESTLANDS Completed -450.00 8,210.50
+ * Columns: Receipt No. | Completion Time | Details | Status | Paid In | Withdrawn | Balance.
+ * PDF text extraction loses column positions, so direction comes from the sign, then the wording.
+ */
+const ROW = /\b([A-Z0-9]{10})\s+(\d{4}-\d{2}-\d{2})\s+(\d{2}):(\d{2})(?::\d{2})?\s+(.+?)\s+(Completed|Failed|Cancelled)\s+(-?[\d,]+\.\d{2})(?:\s+(-?[\d,]+\.\d{2}))?\s+(-?[\d,]+\.\d{2})(?=\s|$)/g;
+const num = (s: string) => Number(s.replace(/,/g, ''));
+
+function stmtKind(details: string): { kind: Kind; direction: 'in' | 'out'; party: string; account?: string; charge?: boolean } {
+  const d = details.replace(/\s+/g, ' ').trim();
+  const after = (re: RegExp) => clean((d.split(re)[1] ?? '').replace(/^\s*-?\s*/, '').replace(/^\d{5,7}\s*-\s*/, '').replace(/^[\d*]{6,13}\s+/, '').replace(/\s+[\d*]{9,13}$/, ''));
+  if (/charge/i.test(d)) return { kind: 'other', direction: 'out', party: '', charge: true };
+  if (/reversal/i.test(d)) return { kind: 'reversal', direction: 'in', party: '' };
+  if (/funds received from|business payment from|received from/i.test(d)) return { kind: 'received', direction: 'in', party: after(/\bfrom\b/i) };
+  if (/deposit of funds/i.test(d)) return { kind: 'deposit', direction: 'in', party: after(/\bagent till\b/i) };
+  if (/withdrawal/i.test(d)) return { kind: 'withdraw', direction: 'out', party: after(/\bagent till\b/i) };
+  if (/airtime/i.test(d)) return { kind: 'airtime', direction: 'out', party: 'Airtime' };
+  if (/pay bill/i.test(d)) {
+    const m = d.match(/to\s+\d{5,7}\s*-\s*(.+?)\s+acc(?:ount|\.)\s*(.+)$/i);
+    return m ? { kind: 'paybill', direction: 'out', party: clean(m[1]), account: clean(m[2]) } : { kind: 'paybill', direction: 'out', party: after(/\bto\b/i) };
+  }
+  if (/merchant payment|buy goods/i.test(d)) return { kind: 'till', direction: 'out', party: after(/\bto\b/i) };
+  if (/customer transfer to|send money|transfer to/i.test(d)) return { kind: 'sent', direction: 'out', party: after(/\bto\b/i) };
+  return { kind: 'other', direction: 'out', party: '' };
+}
+
+/** Parse statement text. Charge rows are folded into the fee of the transaction they follow. */
+export function parseStatement(text: string): Txn[] {
+  const flat = text.replace(/\s+/g, ' ');
+  const out: Txn[] = [];
+  const byCode = new Map<string, Txn>();
+  for (const m of flat.matchAll(ROW)) {
+    const [raw, code, date, hh, mm, details, status, a1, a2, bal] = m;
+    if (status !== 'Completed') continue;
+    const amounts = [a1, a2].filter(Boolean).map(num).filter((n) => n !== 0);
+    const signed = amounts[0] ?? 0;
+    const k = stmtKind(details);
+    let direction = k.direction;
+    if (signed < 0) direction = 'out';
+    else if (k.kind === 'other' && !k.charge && /received|deposit|reversal/i.test(details)) direction = 'in';
+    const amount = Math.abs(signed);
+    if (k.charge) {
+      const parent = byCode.get(code) ?? out.at(-1);
+      if (parent) { parent.fee += amount; parent.balance = num(bal); }
+      continue;
+    }
+    if (byCode.has(code)) continue;
+    const t: Txn = { code, kind: k.kind, amount, direction, party: k.party, account: k.account, date, time: `${hh}:${mm}`, balance: num(bal), fee: 0, raw, source: 'statement' };
+    byCode.set(code, t);
+    out.push(t);
+  }
+  return sortTxns(out);
+}
+
+/** Accept SMS, statement text, or both mixed; dedupe by transaction code (SMS wins: it carries the fee). */
+export function parseAny(blob: string): Txn[] {
+  const sms = parseAll(blob);
+  const seen = new Set(sms.map((t) => t.code));
+  return sortTxns([...sms, ...parseStatement(blob).filter((t) => !seen.has(t.code))]);
 }

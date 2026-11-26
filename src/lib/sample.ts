@@ -1,19 +1,80 @@
-// Synthetic demo data (fake names and numbers) in the format of real M-Pesa confirmation SMS.
-export const SAMPLE = `SKA0A1B2C3 Confirmed.You have received Ksh15,000.00 from JANE WANJIKU 0712345678 on 1/11/26 at 9:05 AM  New M-PESA balance is Ksh15,320.00. Separate personal and business funds through Pochi la Biashara.
-SKA1B2C3D4 Confirmed. Ksh450.00 paid to NAIVAS WESTLANDS. on 3/11/26 at 6:42 PM.New M-PESA balance is Ksh8,210.50. Transaction cost, Ksh0.00. Amount you can transact within the day is 499,550.00.
-SKB2C3D4E5 Confirmed. Ksh6,500.00 sent to KPLC PREPAID for account 37184529011 on 2/11/26 at 8:15 AM New M-PESA balance is Ksh8,820.00. Transaction cost, Ksh0.00.Amount you can transact within the day is 493,500.00.
-SKC3D4E5F6 Confirmed. Ksh160.00 sent to PETER OTIENO 0722111222 on 4/11/26 at 7:31 AM. New M-PESA balance is Ksh8,036.50. Transaction cost, Ksh14.00. Amount you can transact within the day is 499,840.00.
-SKD4E5F6G7 Confirmed.on 5/11/26 at 1:12 PMWithdraw Ksh2,000.00 from 123456 - MAMA PIMA AGENCIES Kahawa New M-PESA balance is Ksh5,997.50. Transaction cost, Ksh29.00. Amount you can transact within the day is 498,000.00.
-SKE5F6G7H8 Confirmed.You bought Ksh100.00 of airtime on 5/11/26 at 9:44 PM.New M-PESA balance is Ksh5,897.50. Transaction cost, Ksh0.00. Amount you can transact within the day is 499,900.00.
-SKF6G7H8I9 Confirmed. Ksh1,200.00 paid to JAVA HOUSE SARIT. on 7/11/26 at 1:03 PM.New M-PESA balance is Ksh4,697.50. Transaction cost, Ksh0.00.
-SKG7H8I9J0 Confirmed. Ksh2,999.00 sent to ZUKU for account 004421 on 8/11/26 at 10:20 AM New M-PESA balance is Ksh1,698.50. Transaction cost, Ksh0.00.
-SKH8I9J0K1 Confirmed.You have received Ksh3,000.00 from BRIAN KIPCHOGE 0733444555 on 9/11/26 at 4:50 PM  New M-PESA balance is Ksh4,698.50.
-SKI9J0K1L2 Confirmed. Ksh350.00 paid to BOLT KENYA. on 10/11/26 at 11:58 PM.New M-PESA balance is Ksh4,348.50. Transaction cost, Ksh0.00.
-SKJ0K1L2M3 Confirmed. Ksh80.00 paid to SUPER METRO SACCO. on 11/11/26 at 7:02 AM.New M-PESA balance is Ksh4,268.50. Transaction cost, Ksh0.00.
-SKK1L2M3N4 Confirmed. Ksh1,000.00 sent to MSHWARI for account 0712345678 on 12/11/26 at 6:00 PM New M-PESA balance is Ksh3,268.50. Transaction cost, Ksh0.00.
-SKL2M3N4O5 Confirmed. Ksh500.00 sent to SPORTPESA for account 77100 on 13/11/26 at 10:41 PM New M-PESA balance is Ksh2,768.50. Transaction cost, Ksh0.00.
-SKM3N4O5P6 Confirmed. Ksh500.00 sent to SPORTPESA for account 77100 on 15/11/26 at 11:15 PM New M-PESA balance is Ksh2,268.50. Transaction cost, Ksh0.00.
-SKN4O5P6Q7 Confirmed. Ksh230.00 paid to QUICKMART KILIMANI. on 16/11/26 at 7:20 PM.New M-PESA balance is Ksh2,038.50. Transaction cost, Ksh0.00.
-SKO5P6Q7R8 Confirmed. Ksh700.00 sent to MARY ACHIENG 0799888777 on 18/11/26 at 2:14 PM. New M-PESA balance is Ksh1,325.50. Transaction cost, Ksh13.00.
-SKP6Q7R8S9 Confirmed. Ksh120.00 paid to SUPER METRO SACCO. on 19/11/26 at 6:55 AM.New M-PESA balance is Ksh1,205.50. Transaction cost, Ksh0.00.
-SKQ7R8S9T0 Confirmed. Ksh650.00 paid to KFC THE HUB. on 21/11/26 at 8:30 PM.New M-PESA balance is Ksh555.50. Transaction cost, Ksh0.00.`;
+// Synthetic demo data: fake people, fake businesses, fake numbers. Three months (Sep–Nov 2026)
+// in the format of real M-Pesa confirmation SMS, with a consistent running balance.
+type Ev = [day: number, hh: number, mm: number, kind: 'in' | 'sent' | 'paybill' | 'till' | 'withdraw' | 'airtime', amount: number, party: string, extra?: string];
+
+const MONTH: Ev[] = [
+  [1, 9, 5, 'in', 42000, 'KIBO DESIGN STUDIO LTD'],
+  [2, 8, 15, 'paybill', 15000, 'SUNRISE HOMES', 'B4-RENT'],
+  [3, 18, 42, 'till', 2350, 'NAIVAS WESTLANDS'],
+  [4, 7, 31, 'sent', 3000, 'MAMA ROSE NJERI 0712345678'],
+  [5, 13, 12, 'withdraw', 2000, '123456 - MAMA PIMA AGENCIES Kahawa'],
+  [6, 8, 20, 'paybill', 2600, 'KPLC PREPAID', '37184529011'],
+  [8, 10, 20, 'paybill', 2999, 'ZUKU', '004421'],
+  [9, 16, 50, 'in', 6500, 'BRIAN KIPCHOGE 0733444555'],
+  [10, 23, 58, 'paybill', 500, 'SPORTPESA', '77100'],
+  [11, 7, 2, 'till', 1600, 'SUPER METRO SACCO'],
+  [12, 18, 0, 'paybill', 4000, 'MWANGAZA SACCO', 'SAVINGS-0712345678'],
+  [14, 11, 40, 'paybill', 1800, 'MOYO CLINIC', 'OPD-2231'],
+  [15, 9, 30, 'paybill', 3500, 'HARAKA LOANS', 'LN-77812'],
+  [17, 14, 14, 'sent', 1500, 'MARY ACHIENG 0799888777'],
+  [19, 9, 0, 'paybill', 1000, 'ST PAULS CHURCH', 'TITHE'],
+  [21, 20, 30, 'till', 1200, 'JAVA HOUSE SARIT'],
+  [23, 21, 44, 'airtime', 500, ''],
+  [25, 19, 20, 'till', 2100, 'QUICKMART KILIMANI'],
+];
+
+const fee = (k: Ev[3], a: number) => (k === 'sent' ? (a <= 1500 ? 15 : a <= 5000 ? 53 : 87) : k === 'withdraw' ? 29 : 0);
+const p2 = (n: number) => String(n).padStart(2, '0');
+const money = (n: number) => 'Ksh' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const clock = (h: number, m: number) => `${h % 12 || 12}:${p2(m)} ${h < 12 ? 'AM' : 'PM'}`;
+const codeOf = (mo: number, i: number) => `S${'JKL'[mo - 9]}${String.fromCharCode(65 + i)}${p2(i * 7 % 97)}X${p2(mo)}Q${i % 10}`.slice(0, 10);
+
+function build() {
+  let bal = 2150;
+  const sms: string[] = [];
+  const stmt: string[] = [];
+  for (const mo of [9, 10, 11]) {
+    MONTH.forEach(([day, hh, mm, kind, base, party, extra], i) => {
+      // small month-to-month variation, deterministic
+      const amount = kind === 'in' && i === 0 ? base + (mo - 9) * 500 : kind === 'till' ? base + (mo - 10) * 150 : base;
+      const f = fee(kind, amount);
+      const d = `${day}/${mo}/26`, at = clock(hh, mm), code = codeOf(mo, i);
+      const iso = `2026-${p2(mo)}-${p2(day)} ${p2(hh)}:${p2(mm)}:00`;
+      bal = kind === 'in' ? bal + amount : bal - amount - f;
+      const B = money(bal);
+      const masked = party.replace(/0(7\d)(\d{5})(\d{2})/, '0$1*****$3');
+      switch (kind) {
+        case 'in':
+          sms.push(`${code} Confirmed.You have received ${money(amount)} from ${party} on ${d} at ${at}  New M-PESA balance is ${B}.`);
+          stmt.push(`${code} ${iso} Funds received from - ${masked} Completed ${amount.toFixed(2)} ${bal.toFixed(2)}`);
+          break;
+        case 'sent':
+          sms.push(`${code} Confirmed. ${money(amount)} sent to ${party} on ${d} at ${at}. New M-PESA balance is ${B}. Transaction cost, ${money(f)}.`);
+          stmt.push(`${code} ${iso} Customer Transfer to - ${masked} Completed -${amount.toFixed(2)} ${(bal + f).toFixed(2)}`, `${code} ${iso} Customer Transfer of Funds Charge Completed -${f.toFixed(2)} ${bal.toFixed(2)}`);
+          break;
+        case 'paybill':
+          sms.push(`${code} Confirmed. ${money(amount)} sent to ${party} for account ${extra} on ${d} at ${at} New M-PESA balance is ${B}. Transaction cost, Ksh0.00.`);
+          stmt.push(`${code} ${iso} Pay Bill Online to 8${p2(i)}100 - ${party} Acc. ${extra} Completed -${amount.toFixed(2)} ${bal.toFixed(2)}`);
+          break;
+        case 'till':
+          sms.push(`${code} Confirmed. ${money(amount)} paid to ${party}. on ${d} at ${at}.New M-PESA balance is ${B}. Transaction cost, Ksh0.00.`);
+          stmt.push(`${code} ${iso} Merchant Payment to 5${p2(i)}233 - ${party} Completed -${amount.toFixed(2)} ${bal.toFixed(2)}`);
+          break;
+        case 'withdraw':
+          sms.push(`${code} Confirmed.on ${d} at ${at}Withdraw ${money(amount)} from ${party} New M-PESA balance is ${B}. Transaction cost, ${money(f)}.`);
+          stmt.push(`${code} ${iso} Customer Withdrawal At Agent Till ${party} Completed -${amount.toFixed(2)} ${(bal + f).toFixed(2)}`, `${code} ${iso} Withdrawal Charge Completed -${f.toFixed(2)} ${bal.toFixed(2)}`);
+          break;
+        case 'airtime':
+          sms.push(`${code} Confirmed.You bought ${money(amount)} of airtime on ${d} at ${at}.New M-PESA balance is ${B}. Transaction cost, Ksh0.00.`);
+          stmt.push(`${code} ${iso} Airtime Purchase Completed -${amount.toFixed(2)} ${bal.toFixed(2)}`);
+          break;
+      }
+    });
+  }
+  const header = 'M-PESA STATEMENT (SYNTHETIC DEMO)\nCustomer Name: DEMO USER\nStatement Period: 01 Sep 2026 - 30 Nov 2026\nReceipt No. Completion Time Details Transaction Status Paid In Withdrawn Balance\n';
+  return { sms: sms.join('\n'), statement: header + stmt.join('\n') };
+}
+
+const built = build();
+export const SAMPLE = built.sms;
+export const SAMPLE_STATEMENT = built.statement;
