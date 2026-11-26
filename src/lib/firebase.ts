@@ -1,5 +1,5 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
-import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider, ReCaptchaV3Provider } from 'firebase/app-check';
 import { getRemoteConfig, fetchAndActivate, getValue } from 'firebase/remote-config';
 import { getAuth, signInAnonymously } from 'firebase/auth';
 import { getFirestore, doc, setDoc, getDoc, serverTimestamp } from 'firebase/firestore';
@@ -17,8 +17,9 @@ export const firebaseConfig = {
   appId: pick(env.VITE_FIREBASE_APP_ID, FIREBASE_CONFIG.appId),
 };
 const recaptchaKey = pick(env.VITE_RECAPTCHA_ENTERPRISE_KEY, APP_CHECK.recaptchaEnterpriseSiteKey);
+const recaptchaV3 = pick(env.VITE_RECAPTCHA_V3_KEY, APP_CHECK.recaptchaV3SiteKey);
 const debugToken = pick(env.VITE_APPCHECK_DEBUG_TOKEN, APP_CHECK.debugToken);
-export const appCheckOn = () => Boolean(recaptchaKey || debugToken);
+export const appCheckOn = () => Boolean(recaptchaKey || recaptchaV3 || debugToken);
 export const configured = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId);
 
 let app: FirebaseApp | undefined;
@@ -28,9 +29,9 @@ export function firebaseApp(): FirebaseApp | undefined {
   app = initializeApp(firebaseConfig);
   // App Check is required by Firebase AI Logic. In local/dev builds a debug token is used.
   if (debugToken) (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN = debugToken;
-  if (recaptchaKey || debugToken) {
+  if (recaptchaKey || recaptchaV3 || debugToken) {
     initializeAppCheck(app, {
-      provider: new ReCaptchaEnterpriseProvider(recaptchaKey || 'debug-token-mode'),
+      provider: recaptchaV3 && !recaptchaKey ? new ReCaptchaV3Provider(recaptchaV3) : new ReCaptchaEnterpriseProvider(recaptchaKey || 'debug-token-mode'),
       isTokenAutoRefreshEnabled: true,
     });
   }

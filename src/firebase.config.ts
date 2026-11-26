@@ -17,6 +17,7 @@ export const FIREBASE_CONFIG = {
 };
 
 export const APP_CHECK = {
-  recaptchaEnterpriseSiteKey: '',
+  recaptchaV3SiteKey: '',          // simplest: free reCAPTCHA v3 key (google.com/recaptcha/admin)
+  recaptchaEnterpriseSiteKey: '',  // or reCAPTCHA Enterprise
   debugToken: '',
 };

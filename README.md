@@ -13,7 +13,11 @@ Financial messages are some of the most private data people have: names of famil
 
 Every answer is labelled with its real `inferenceSource` (on-device vs cloud), and the app shows the exact JSON that may leave the device.
 
-![screenshot](docs/screenshot.png)
+![dashboard](docs/2-dashboard.png)
+
+| Privacy ledger | Mobile |
+|---|---|
+| ![privacy](docs/3-privacy.png) | ![mobile](docs/4-mobile.png) |
 
 ## Why hybrid matters here
 - **Privacy:** raw M-Pesa data never leaves the device. The privacy router (`src/lib/insights.ts → redactForCloud`) is unit-tested to leak no names, phone numbers or transaction codes.
@@ -29,19 +33,22 @@ Every answer is labelled with its real `inferenceSource` (on-device vs cloud), a
 ## Run it
 ```bash
 npm install
-cp .env.example .env   # fill in your Firebase web config and App Check key/debug token
+# paste your Firebase web config + App Check key/debug token into src/firebase.config.ts (or use .env, see .env.example)
 npm run dev            # open in Chrome with built-in AI (Gemini Nano) enabled
 npm test
 ```
 Without a `.env` the app runs as an offline demo in rules mode. Click **Load demo messages** (synthetic data) to try it.
 
-**Enabling Gemini Nano in Chrome (desktop):** use a recent Chrome, open `chrome://flags/#prompt-api-for-gemini-nano` and enable it, then restart. The first **Analyse** click downloads the model.
+**Gemini Nano in Chrome (desktop):** needs Chrome 138+ (Windows 10/11, macOS 13+, Linux, Chromebook Plus), 22 GB free disk, and a GPU with >4 GB VRAM or 16 GB RAM with 4+ cores. On older builds, enable `chrome://flags/#prompt-api-for-gemini-nano` and `#optimization-guide-on-device-model`. The first **Analyse** click downloads the model. On devices that can't run it, Hesabu says so and uses its labelled fallbacks.
+
+Deploy: `npm run build && npx firebase-tools deploy --only hosting,firestore`
 
 ## Project layout
 - `src/lib/parse.ts`: M-Pesa SMS parser (received, sent, paybill, till, withdraw, airtime, reversal)
 - `src/lib/insights.ts`: categories, summaries, privacy router
 - `src/lib/ai.ts`: Firebase AI Logic hybrid models
-- `src/lib/firebase.ts`: App Check, Remote Config, Auth, Firestore
+- `src/firebase.config.ts`: **the single file to edit** with your Firebase config
+- `src/lib/firebase.ts`: App Check (reCAPTCHA v3 / Enterprise / debug token), Remote Config, Auth, Firestore
 - `test/`: Vitest unit tests (parser, totals, no-leak redaction)
 
 All demo data is synthetic. Licensed under Apache-2.0.
