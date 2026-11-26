@@ -1,0 +1,8 @@
+{
+  "parameters": {
+    "cloud_model": { "defaultValue": { "value": "gemini-2.5-flash-lite" }, "description": "Cloud model used only for the redacted plan fallback" },
+    "coach_prompt_version": { "defaultValue": { "value": "v1" } },
+    "allow_cloud_coach_default": { "defaultValue": { "value": "false" }, "description": "Privacy default: cloud fallback off" },
+    "late_night_hour": { "defaultValue": { "value": "22" } }
+  }
+}
