@@ -4,7 +4,7 @@ import { SAMPLE, SAMPLE_STATEMENT } from './lib/sample';
 import { PRESETS, computeAll, keptPrivate, rulesPick, months, CLAIMS, type ClaimId, type RequesterId, type ClaimValue } from './lib/proof';
 import { checkSentence, markUnconfirmed, extractNumbers, identifiers, balanceChain, commit, proofHash, shortHash, verifyExport, type Checked, type Proof } from './lib/verify';
 import { configured, appCheckOn, loadFlags, registerProof, lookupProof, DEFAULTS, type Flags } from './lib/firebase';
-import { initModels, warmUp, onDeviceStatus, pickClaims, coverNote, coverTemplate, coverPayload, type Source, type Lang, type CoverInput } from './lib/ai';
+import { initModels, setSimulateNoNano, warmUp, onDeviceStatus, pickClaims, pickPayload, coverNote, lastAIError, coverTemplate, coverPayload, type Source, type Lang, type CoverInput } from './lib/ai';
 
 const MAX_INPUT = 400_000;
 const $ = <T extends HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -21,11 +21,12 @@ let hash = '';
 let cloudAllowed = false;
 let nano = 'unknown';
 let lastPayload = '';
+let simulatedNoNano = false;
 const ledger = { on_device: 0, in_cloud: 0, rules: 0, cloudBytes: 0 };
 
 const nanoReady = () => nano === 'available' && configured;
 const preset = () => PRESETS.find((p) => p.id === requester)!;
-const LABEL: Record<Source, string> = { on_device: '🔒 On-device · Gemini Nano', in_cloud: '☁️ Cloud · redacted proof only', rules: '⚙️ Rules · no AI' };
+const LABEL: Record<Source, string> = { on_device: '🔒 On-device · Gemini Nano', in_cloud: '☁️ Cloud · computed facts only', rules: '⚙️ Rules · no AI' };
 const PILL: Record<Source, string> = { on_device: 'ok', in_cloud: 'cloud', rules: 'warn' };
 const BADGE = { verified: ['✔ Verified', 'ok'], no_figures: ['✔ Verified', 'ok'], mismatch: ['⚠ Corrected', 'warn'], leak: ['⛔ Leak removed', 'bad'], unconfirmed: ['⚠ Unconfirmed', 'bad'] } as const;
 
@@ -62,6 +63,8 @@ $('#app').innerHTML = `
     <input type="password" id="pdfPw" placeholder="PDF password (if any)" autocomplete="off" aria-label="PDF password" />
     <button class="ghost" id="demo">Demo SMS</button><button class="ghost" id="demoStmt">Demo statement</button><button class="ghost" id="tamper" title="Change one amount to see the integrity check catch it">Try to fake it</button><button class="ghost" id="clear">Clear</button>
   </div>
+  <label class="row note toggle"><input type="checkbox" id="cloud" /> Allow the cloud fallback if Gemini Nano isn't available on this device. The cloud only ever sees computed facts (like "KES 49,000 average income") and your proof, never your transactions, names or numbers.</label>
+  <p class="callout" id="nanoHint" hidden></p>
   <div class="row"><button id="build">Build my proof privately</button><span class="note" id="parsed" role="status"></span></div>
 </section>
 <section class="card"><h2>3 · Proof card</h2>
@@ -75,13 +78,13 @@ $('#app').innerHTML = `
 </section>
 <section class="card"><h2>4 · Cover note</h2>
   <div class="row" style="margin-top:0"><label for="lang" class="sr">Language</label><select id="lang"><option value="en">English</option><option value="sw">Kiswahili</option></select><button id="cover">Draft cover note</button></div>
-  <label class="row note toggle"><input type="checkbox" id="cloud" /> Allow cloud fallback for the note (it only sees the proof facts above)</label>
+  <p class="note">Gemini Nano drafts it on this device. The cloud is used only if you allowed the fallback in step 2, and it sees only the facts on your card.</p>
   <div class="answer" id="note" aria-live="polite">Your note is drafted from the proof only, never from your transactions.</div>
   <div class="row" id="noteSrc"></div>
 </section>
 <section class="card"><h2>Privacy ledger</h2>
   <div id="ledger" class="kpis three"></div>
-  <p class="note">Raw transactions are only ever seen by the parser, the verifier and Gemini Nano on this device. Only the proof facts can reach the cloud, and only for the cover note, and only if you allow it.</p>
+  <p class="note">Raw transactions are only ever seen by the parser, the verifier and Gemini Nano on this device. With the cloud fallback allowed, Gemini in the cloud only receives computed facts (to choose them) and your proof (to write the note), never transactions, names or phone numbers.</p>
   <details><summary class="note">Exactly what was last sent to the cloud</summary><pre id="sent">Nothing yet.</pre></details>
 </section>
 <section class="card span2" id="verifySec"><h2>For recipients · Check a TunzaSiri proof</h2>
@@ -92,12 +95,13 @@ $('#app').innerHTML = `
 
 // ---------- status & ledger ----------
 function setStatus() {
-  const nanoTxt = nanoReady() ? 'Gemini Nano ready' : nano === 'downloadable' || nano === 'downloading' ? 'Gemini Nano: tap Build to download' : !configured ? 'Gemini Nano: connect Firebase' : 'Gemini Nano unavailable → rules';
+  nanoHint();
+  const nanoTxt = nanoReady() ? 'Gemini Nano ready' : nano === 'downloadable' || nano === 'downloading' ? 'Gemini Nano: tap Build to download' : !configured ? 'Gemini Nano: connect Firebase' : (simulatedNoNano ? '(simulated) ' : '') + (cloudAllowed ? 'Gemini Nano unavailable → cloud fallback' : 'Gemini Nano unavailable → rules');
   $('#status').innerHTML = [
     `<span class="pill ${nanoReady() ? 'ok' : 'warn'}">${esc(nanoTxt)}</span>`,
     `<span class="pill ${configured ? 'ok' : 'warn'}">${configured ? 'Firebase connected' : 'Offline demo mode'}</span>`,
     configured ? `<span class="pill ${appCheckOn() ? 'ok' : 'warn'}">${appCheckOn() ? 'App Check on' : 'App Check off'}</span>` : '',
-    `<span class="pill ${cloudAllowed ? 'cloud' : 'ok'}">${cloudAllowed ? 'Cloud note allowed' : 'Cloud off'}</span>`,
+    `<span class="pill ${cloudAllowed ? 'cloud' : 'ok'}">${cloudAllowed ? 'Cloud fallback allowed' : 'Cloud off'}</span>`,
   ].join('');
 }
 function renderLedger() {
@@ -105,6 +109,19 @@ function renderLedger() {
   $('#sent').textContent = lastPayload || 'Nothing yet.';
 }
 const tick = (s: Source) => { ledger[s]++; renderLedger(); };
+function sentToCloud(payload: object) {
+  lastPayload = JSON.stringify(payload, null, 2);
+  ledger.cloudBytes += new TextEncoder().encode(lastPayload).length;
+  renderLedger();
+}
+function nanoHint() {
+  const h = $('#nanoHint');
+  const show = configured && !nanoReady();
+  h.hidden = !show;
+  if (show) h.textContent = nano === 'downloadable' || nano === 'downloading'
+    ? 'Gemini Nano will download to this device (about 4 GB, once) when you click Build. Until then, the cloud fallback (if allowed) or the rules are used.'
+    : 'Gemini Nano isn\'t available on this device or browser. Allow the cloud fallback above to let Gemini choose and phrase your facts from computed numbers only, or continue with the built-in rules.';
+}
 function toast(msg: string) {
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; t.setAttribute('role', 'status');
   document.body.append(t); setTimeout(() => t.remove(), 2600);
@@ -140,7 +157,11 @@ async function build() {
   if (!txns.length) return;
 
   // Gesture-bound warm-up so Chrome may download Gemini Nano.
-  if (configured && nano !== 'available' && nano !== 'unsupported') { nano = await warmUp(); setStatus(); }
+  if (configured && !simulatedNoNano && nano !== 'available' && nano !== 'unsupported' && nano !== 'unavailable') {
+    const base = $('#parsed').innerHTML;
+    nano = await warmUp((p) => { $('#parsed').innerHTML = `${base} · downloading Gemini Nano ${Math.round(p * 100)}%`; });
+    $('#parsed').innerHTML = base; setStatus();
+  }
 
   const ctx = { txns, rentKES: num('#rent'), loanKES: num('#loan') };
   const req = $<HTMLInputElement>('#req').value.trim();
@@ -149,9 +170,15 @@ async function build() {
   let picked: { id: ClaimId; sentence: string }[] | undefined;
   withheld = [];
 
-  if (nanoReady()) {
-    const r = await pickClaims(`${preset().label}${ctx.rentKES ? `, proposed rent KES ${ctx.rentKES}` : ''}${ctx.loanKES ? `, loan KES ${ctx.loanKES}` : ''}`, req, all);
-    if (r) { picked = r.value.claims; withheld = r.value.withheld; pickSource = r.source; tick(r.source); }
+  if (nanoReady() || (configured && cloudAllowed)) {
+    const who = `${preset().label}${ctx.rentKES ? `, proposed rent KES ${ctx.rentKES}` : ''}${ctx.loanKES ? `, loan KES ${ctx.loanKES}` : ''}`;
+    initModels(flags, cloudAllowed);
+    const r = await pickClaims(who, req, all, preset().claims);
+    if (!r && lastAIError) toast(`AI fallback: ${lastAIError}. Using the built-in rules; every figure is still computed and verified by code.`);
+    if (r) {
+      picked = r.value.claims; withheld = r.value.withheld; pickSource = r.source; tick(r.source);
+      if (r.source === 'in_cloud') sentToCloud(pickPayload(who, req, all));
+    }
   }
   if (!picked) {
     const want = requester === 'custom' ? rulesPick(req, ctx.rentKES) : preset().claims;
@@ -224,9 +251,9 @@ async function cover() {
   if (configured && (nanoReady() || cloudAllowed)) {
     initModels(flags, cloudAllowed);
     src = await coverNote(i, (t) => (out.textContent += t));
-    if (src === 'in_cloud') { lastPayload = JSON.stringify(coverPayload(i), null, 2); ledger.cloudBytes += new TextEncoder().encode(lastPayload).length; }
+    if (src === 'in_cloud') sentToCloud(coverPayload(i));
   }
-  if (!src) { out.textContent = coverTemplate(i); src = 'rules'; }
+  if (!src) { if (lastAIError) toast(`AI fallback: ${lastAIError}. Using the template.`); out.textContent = coverTemplate(i); src = 'rules'; }
   tick(src);
   // The note is AI text too: every figure in it must already be on the proof card.
   const allowed = checked.flatMap((c) => [c.claim.value, ...c.claim.also]);
@@ -299,7 +326,10 @@ $('#vbtn').onclick = (e) => busy(e.currentTarget as HTMLButtonElement, verifyPas
   cloudAllowed = flags.allow_cloud_default;
   $<HTMLInputElement>('#cloud').checked = cloudAllowed;
   initModels(flags, cloudAllowed);
-  nano = await onDeviceStatus();
+  const q0 = new URLSearchParams(location.search);
+  // ?nonano simulates a phone/browser without Gemini Nano, to show the hybrid fallback on a capable laptop.
+  nano = q0.has('nonano') ? 'unavailable' : await onDeviceStatus();
+  if (q0.has('nonano')) { simulatedNoNano = true; setSimulateNoNano(true); initModels(flags, cloudAllowed); }
   setStatus();
   const q = new URLSearchParams(location.search);
   if (q.has('demo')) {
@@ -307,6 +337,7 @@ $('#vbtn').onclick = (e) => busy(e.currentTarget as HTMLButtonElement, verifyPas
     setRequester(PRESETS.some((p) => p.id === who) ? who : 'landlord');
     $<HTMLInputElement>('#rent').value = '18000'; $<HTMLInputElement>('#loan').value = '50000';
     $<HTMLTextAreaElement>('#sms').value = q.has('statement') ? SAMPLE_STATEMENT : SAMPLE;
+    if (q.has('cloud')) { const c = $<HTMLInputElement>('#cloud'); c.checked = true; c.dispatchEvent(new Event('change')); }
     if (q.has('tamper')) $('#tamper').click();
     $('#build').click();
     if (q.has('note')) setTimeout(() => $('#cover').click(), 600);

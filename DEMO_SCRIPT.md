@@ -1,19 +1,24 @@
-# TunzaSiri demo video script (target 2:45, hard limit 3:00)
+# TunzaSiri demo video script (target 2:50, hard limit 3:00, English)
 
-Record on Prince's laptop in Chrome with Gemini Nano available (`chrome://on-device-internals` → model ready). Screen at 1280×800, browser zoom 100%. Use the synthetic demo data only. Speak calmly; captions on.
+**Setup before recording (on Prince's laptop, Chrome):**
+- Gemini Nano must be downloaded. In `chrome://on-device-internals`, check **Broker State → Models**: `nano_v3…` should show a non-zero folder size. If it doesn't, open https://tunzasiri.web.app, click **Demo statement**, then **Build my proof privately** once, and wait for the "downloading Gemini Nano …%" line to finish (about 4 GB).
+- Use one window at 1280×800, browser zoom 100%, bookmarks bar hidden. Close other tabs and notifications.
+- Pre-open two tabs: **Tab A** `https://tunzasiri.web.app/` and **Tab B** `https://tunzasiri.web.app/?nonano`.
+- Use only the synthetic demo data. Never use a real statement.
 
 | Time | Screen | Voice-over |
 |---|---|---|
-| 0:00–0:15 | Landing page (hero) | "In Kenya, renting a room or getting a loan usually means sending six months of your M-Pesa statement. That's everyone you pay, your clinic, your church, your family. The landlord needs three facts. This is TunzaSiri: share the proof, not your whole statement." |
-| 0:15–0:30 | Click **Landlord / agent**, type rent `18000`, click **Demo statement** | "I pick who's asking, a landlord, and the rent they want. I load my statement. This is synthetic data, and it never leaves this browser tab. A real statement PDF works too, password included." |
-| 0:30–0:55 | Click **Build my proof privately**; point at the status pill "Gemini Nano ready" and the "balance chain intact" badge | "Code parses 54 transactions and checks the balance chain. Then Gemini Nano, running on this laptop through Firebase AI Logic in ONLY_ON_DEVICE mode, decides what a landlord actually needs." |
-| 0:55–1:20 | Proof card + Verification log | "Here's the proof: period, average income, steady months, rent paid, rent-to-income. Every sentence Nano wrote was re-checked by plain code against the raw transactions. Green means every figure matched. If the model gets a number wrong, it's corrected and flagged. The AI can't inflate my income." |
-| 1:20–1:35 | "Kept on this device" panel | "And this is what I did *not* share: 18 names, 9 personal transfers, 3 health payments, 3 church payments, 3 bets." |
-| 1:35–1:55 | Click **Try to fake it**, then **Build** again | "What if someone edits an SMS to look richer? October's salary becomes 82,500. Every M-Pesa message carries the new balance, so the chain breaks, and the card says so." Then click **Demo statement** and **Build** again to restore it. |
-| 1:55–2:20 | Cover note: choose **Kiswahili**, tick **Allow cloud fallback**, click **Draft cover note**; open **Privacy ledger → Exactly what was last sent** | "Now a polite cover note in Kiswahili. Nano drafts it on-device. On a phone that can't run Nano, I can allow the cloud, and the ledger shows exactly what it received: only the facts already on my card. No names, no transactions." |
-| 2:20–2:40 | **Save as PDF**, then **Proof file**; paste it into **Check a TunzaSiri proof** → ✔ Authentic; edit one number → ✖ Not valid | "I save the card as a PDF with its proof ID. The landlord can check it: the hash is recomputed in their browser. Change one number and it fails." |
-| 2:40–2:50 | Back to the top; status pills | "Gemini Nano for anything that touches your statement, the cloud only for redacted text, and rules when there's no AI. TunzaSiri: keep your secrets, share the proof." |
+| 0:00–0:15 | Tab A, landing (hero) | "In Kenya, renting a room or getting a loan usually means sending six months of your M-Pesa statement: everyone you pay, your clinic, your church, your family. The landlord needs three facts. This is TunzaSiri: share the proof, not your whole statement." |
+| 0:15–0:30 | Click **Landlord / agent**, type rent `18000`, click **Demo statement** | "I pick who's asking and the rent they want, and load my statement. It's synthetic here, and it never leaves this tab. Real statement PDFs work too, password included." |
+| 0:30–0:55 | Click **Build my proof privately**. Point at the pill **Gemini Nano ready**, the **balance chain intact** badge, and "Chosen by: 🔒 On-device · Gemini Nano" | "Plain code parses 54 transactions and computes every number. Gemini Nano, running on this laptop through Firebase AI Logic, decides which facts a landlord actually needs and writes them up. No AI ever sees a raw transaction." |
+| 0:55–1:20 | Proof card and Verification log | "Every sentence Nano wrote is re-checked against the transactions. Green means every figure matched; a wrong number would be corrected and flagged. The AI can't inflate my income." |
+| 1:20–1:30 | **Kept on this device** panel | "And here's what I didn't share: 18 names, 9 personal transfers, health, church and betting payments." |
+| 1:30–1:50 | Click **Try to fake it**, then **Build** | "What if someone edits an SMS to look richer? Every M-Pesa message carries the new balance, so the chain breaks and the card says *integrity warning*." |
+| 1:50–2:15 | Switch to **Tab B** (`?nonano`). Pick Landlord, rent `18000`, **Demo statement**, tick **Allow the cloud fallback**, **Build**. Open **Privacy ledger → Exactly what was last sent** | "Now a phone that can't run Gemini Nano; I'm simulating one. With my permission, Firebase AI Logic falls back to Gemini in the cloud. The ledger shows exactly what it received: computed facts only, no transactions, no names. And code still verifies every figure." |
+| 2:15–2:30 | Choose **Kiswahili**, click **Draft cover note** | "It drafts a polite cover note, here in Kiswahili. Even the note's numbers are checked against the proof." |
+| 2:30–2:45 | **Proof file (.json)**, paste it into **Check a TunzaSiri proof** → ✔ Authentic. Change one number → ✖ Not valid | "The landlord can verify the proof: the hash is recomputed in their browser and checked in Firestore. Change one number and it fails." |
+| 2:45–2:55 | Back to the top of Tab A | "On-device first, an opt-in cloud that only sees aggregates, and code that checks the AI. TunzaSiri: keep your secrets, share the proof." |
 
-**If Nano isn't available on the recording machine:** say so on screen ("this laptop can't run Gemini Nano, so you'll see the labelled fallbacks"), tick the cloud option for the cover note, and keep everything else the same. Never fake an "on-device" label.
+**If Nano won't run on the laptop:** skip 0:30–0:55's on-device claim. Use Tab B for the whole video, say plainly on screen "this laptop can't run Gemini Nano, so you'll see the cloud fallback", and never fake an on-device label.
 
-**Shots to have ready:** `?demo` (landlord), `?demo=lender&statement`, `?demo&tamper`.
+**Export:** 1080p MP4, under 3:00, English voice-over (or English subtitles). No music with lyrics, and no third-party logos (the Safaricom/M-PESA logo must not appear).

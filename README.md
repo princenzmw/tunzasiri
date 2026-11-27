@@ -12,12 +12,12 @@ TunzaSiri does it **on the device**, with **Firebase AI Logic hybrid inference**
 |---|---|---|
 | Parse SMS / statement text / statement PDF | Browser: deterministic parser and pdf.js | Raw data (the PDF password is used locally, never stored) |
 | Compute every possible fact (income, rent paid, balances, repayments…) | Browser: plain TypeScript | Parsed transactions |
-| **Choose the minimum facts this requester needs** and phrase them | **Gemini Nano on-device**: `InferenceMode.ONLY_ON_DEVICE` with a JSON `responseConstraint` | Computed facts and the request. Never sent anywhere |
+| **Choose the minimum facts this requester needs** and phrase them | **Gemini Nano on-device** (`ONLY_ON_DEVICE`, JSON `responseConstraint`). If the user allows the fallback and Nano isn't available: `PREFER_ON_DEVICE` with cloud Gemini (`responseSchema`) | Computed aggregates (e.g. "KES 49,000 average income") and the request. Never transactions, names or phone numbers |
 | **Verify** every figure the AI wrote, strip names/phones/codes, check the balance chain | Browser: deterministic verifier | Parsed transactions |
 | Proof card, PDF export, SHA-256 proof ID | Browser: WebCrypto | The proof only |
-| Cover note in English or Kiswahili | Gemini Nano first; **cloud Gemini only if the user opts in** (`PREFER_ON_DEVICE` + `inCloudParams`); template otherwise | **Only the facts already on the proof card** |
+| Cover note in English or Kiswahili, with its figures checked against the card | Gemini Nano first; **cloud Gemini only if the user opts in** (`PREFER_ON_DEVICE` + `inCloudParams`); template otherwise | **Only the facts already on the proof card** |
 
-The fallback order is always **Gemini Nano → opt-in cloud → rules**. The raw statement is never in a cloud prompt.
+The fallback order is always **Gemini Nano → opt-in cloud → rules**, and every result is labelled with its real `inferenceSource`. No AI prompt, on-device or cloud, ever contains a raw transaction: the AI works only on code-computed aggregates, and code checks every figure it writes. If an AI call fails (no Nano, or App Check can't verify the browser), the app says why and continues with the rules.
 
 ![proof](docs/2-proof.png)
 
@@ -55,9 +55,9 @@ LLMs are good at deciding *what* matters to a landlord. They are bad at arithmet
 ```bash
 npm install
 npm run dev     # open in Chrome with built-in AI (Gemini Nano)
-npm test        # 26 tests: parsers, claims, verifier, balance chain, hashing
+npm test        # 27 tests: parsers, claims, verifier, balance chain, hashing
 ```
-Without Firebase config the app runs as an offline demo in rules mode. Try `/?demo`, `/?demo=lender&statement`, `/?demo=employer` or `/?demo&tamper`; all demo data is synthetic. To connect Firebase, fill in `src/firebase.config.ts` (or `.env`, see `.env.example`).
+Without Firebase config the app runs as an offline demo in rules mode. Try `/?demo`, `/?demo=lender&statement`, `/?demo=employer`, `/?demo&tamper`, or `/?nonano&demo&cloud` (simulates a device without Gemini Nano, so the opt-in cloud path runs); all demo data is synthetic. To connect Firebase, fill in `src/firebase.config.ts` (or `.env`, see `.env.example`).
 
 **Gemini Nano in Chrome (desktop):**
 - Requirements: Chrome 138+ on Windows 10/11, macOS 13+, Linux or Chromebook Plus; 22 GB free disk; a GPU with more than 4 GB VRAM, or 16 GB RAM and 4+ cores.
@@ -75,6 +75,9 @@ Deploy: `npm run build && npx firebase-tools deploy --only hosting,firestore`
 - `src/lib/firebase.ts`: App Check, Remote Config, Auth, Firestore proof registry
 - `src/firebase.config.ts`: **the single file to edit** with your Firebase config
 - `test/`: Vitest tests
+
+## About the Firebase config in this repo
+`src/firebase.config.ts` holds the Firebase **web** config (API key, project ID, app ID). These are public client identifiers that ship in every Firebase web app, not secrets. Access is protected by App Check (reCAPTCHA Enterprise, enforced for AI Logic) and `firestore.rules`. The App Check **debug token** is never committed and never in the production build.
 
 ## Trademark notice
 M-PESA is a trademark of Safaricom PLC. TunzaSiri is an independent open-source project. It is not affiliated with, endorsed by, or sponsored by Safaricom PLC. "M-Pesa" is used only to describe the data format the app reads. All demo names, numbers and transactions are synthetic.

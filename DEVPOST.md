@@ -33,22 +33,27 @@ Kenya's Data Protection Act (2019) already says data collection should be minima
 ```ts
 const ai = getAI(app, { backend: new GoogleAIBackend() });
 
-// 1) Fact selection: raw-data context, so it may NEVER fall back to the cloud.
+// 1) Fact selection: Gemini Nano on-device by default (JSON responseConstraint).
+//    Cloud fallback ONLY if the user opts in, and it only ever receives code-computed aggregates.
 const picker = getGenerativeModel(ai, {
-  mode: InferenceMode.ONLY_ON_DEVICE,
-  onDeviceParams: { promptOptions: { responseConstraint: pickSchema } }, // {claims:[{id(enum), sentence}], withheld:[]}
+  mode: cloudAllowed ? InferenceMode.PREFER_ON_DEVICE : InferenceMode.ONLY_ON_DEVICE,
+  onDeviceParams: { promptOptions: { responseConstraint: pickSchema } },
+  inCloudParams: { model: remoteConfig.cloud_model, generationConfig: { responseMimeType: 'application/json', responseSchema } },
 });
+await picker.initializeDeviceModel(p => showDownload(p));   // on the Build click (user gesture)
 
-// 2) Cover note: sees only the proof facts, so the cloud is allowed if the user opts in.
+// 2) Cover note: Nano drafts it; the cloud (opt-in) only sees the facts already on the card.
 const cover = getGenerativeModel(ai, {
   mode: cloudAllowed ? InferenceMode.PREFER_ON_DEVICE : InferenceMode.ONLY_ON_DEVICE,
   inCloudParams: { model: remoteConfig.cloud_model },
 });
 ```
-The split is the point of the app.
-- **The step that sees your statement is on-device only**, enforced by the inference mode and not just by a promise.
-- **The step that only sees the redacted proof** is the only one allowed to fall back to the cloud, so the app still helps people whose phones can't run Nano.
-- The fallback order is **Gemini Nano → opt-in cloud → deterministic rules**, and every result is labelled with its real source.
+The design is about **what each layer is allowed to see**:
+- **Raw transactions never enter any AI prompt**, not even on-device. Deterministic code parses them and computes every number.
+- **Gemini Nano on the device** picks which facts this requester needs, phrases them, and drafts the cover note.
+- **The cloud** is an opt-in fallback for people whose phone or browser can't run Nano. It receives only aggregates such as "KES 49,000 average income". The privacy ledger shows the exact JSON and byte count sent.
+- **Code checks every figure the AI writes**, on-device or cloud, against the transactions, including the figures in the cover note.
+- The fallback order is **Gemini Nano → opt-in cloud → deterministic rules**. Every result is labelled with its real `inferenceSource`, and if an AI call fails the app says why.
 
 ## How we built it
 - **TypeScript + Vite** single-page app with no framework, so it stays light on low-end Android phones.
@@ -70,7 +75,7 @@ The split is the point of the app.
   - Remote Config for the cloud model, prompt version and privacy default
   - anonymous Auth and Firestore for a hash-only proof registry: `get` by ID, no `list`, create-only, whitelisted fields
   - Hosting
-- **26 Vitest tests**, covering inflated income, a wrong percentage, leaked names, phones and codes, an edited SMS, an edited proof, and key-order-independent hashing.
+- **27 Vitest tests**, covering inflated income, a wrong percentage, leaked names, phones and codes, an edited SMS, an edited proof, and key-order-independent hashing.
 
 ## How it's different
 - **Personal-finance trackers** (Safaricom's own *My Spend* in the M-PESA app, and Kenyan apps that categorise SMS on-device) answer *"where did my money go?"* for you.
@@ -83,7 +88,7 @@ The split is the point of the app.
 - **LLMs and numbers.** Even small models phrase well but compute badly, so we never let the model produce a number. It selects and phrases; code computes; a verifier compares. Mismatches are corrected and shown, not hidden.
 - **Statement PDFs lose their columns** when converted to text, so direction comes from the amount's sign and the row wording, then the balance chain confirms it.
 - **Ambiguity.** "SACCO" can mean savings or a matatu fare. Transport SACCOs are excluded from savings, and a test pins that down.
-- **Devices without Nano.** Many phones and managed (work) Chromes can't run Gemini Nano, so every step has a labelled fallback, and the step that sees raw data degrades to rules rather than to the cloud.
+- **Devices without Nano.** Many phones and managed (work) Chromes can't run Gemini Nano. So the AI never sees raw transactions at all, and the opt-in cloud fallback works only on code-computed aggregates. Without either, the app still runs on labelled deterministic rules.
 
 ## Accomplishments we're proud of
 - The model can't inflate your income, and a faked SMS shows up on the card.
@@ -99,6 +104,21 @@ On-device AI changes the privacy conversation from "trust our server" to "the da
 - Signed proofs using passkeys
 - A Kiswahili-first UI
 - Partnering with landlords' associations and SACCOs to accept TunzaSiri proofs instead of full statements
+
+## Built during the submission period, and disclosure
+- **Everything was built during the Submission Period (Nov 26–30, 2026).** There is no pre-existing app. The first commit is dated Nov 26, 2026.
+- ✏️ **AI assistance:** I developed TunzaSiri with the help of an AI coding assistant. I directed the product, the privacy design and the scope, and I reviewed and tested the result. All demo data is synthetic.
+- **Open-source libraries:** Firebase JS SDK, pdf.js (Apache-2.0), Vite and Vitest (MIT). No other pre-existing code is used.
+
+## Testing instructions
+1. Open https://tunzasiri.web.app in desktop Chrome. No login is needed.
+2. Click **Demo statement** (synthetic data), choose **Landlord / agent**, type a rent of `18000`, and click **Build my proof privately**.
+   - If Gemini Nano is available in your Chrome, the Verification log shows "🔒 On-device · Gemini Nano". The first run may download the model; progress is shown.
+   - If Nano isn't available, tick **Allow the cloud fallback** and build again. It then shows "☁️ Cloud · computed facts only", and the privacy ledger shows exactly what was sent.
+   - With neither, the app runs on deterministic rules, clearly labelled.
+   - To see the cloud fallback on a Chrome that does have Nano, open https://tunzasiri.web.app/?nonano, which simulates a device without Nano.
+3. Click **Try to fake it**, then **Build**. The balance-chain check flags the edited SMS.
+4. Click **Draft cover note** (English or Kiswahili). Then use **Proof file (.json)** and paste it into **Check a TunzaSiri proof**: it shows ✔ Authentic, and editing any number shows ✖ Not valid.
 
 ## Try it
 - Live: https://tunzasiri.web.app (try https://tunzasiri.web.app/?demo, synthetic data)

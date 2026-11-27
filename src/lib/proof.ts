@@ -80,7 +80,7 @@ export function compute(id: ClaimId, ctx: Ctx): ClaimValue | undefined {
   const avgInc = roundTo(avg(inc.totals), 100);
   switch (id) {
     case 'period':
-      return { ...base, value: n, unit: 'months', also: [], rounding: 1, rows: txns.map((t) => t.code),
+      return { ...base, value: n, unit: 'months', also: [txns.length], rounding: 1, rows: txns.map((t) => t.code),
         display: `${monthName(ms[0])} – ${monthName(ms[n - 1])} (${n} month${n > 1 ? 's' : ''}, ${txns.length} transactions checked)` };
     case 'avg_income':
       return inc.rows.length ? { ...base, value: avgInc, unit: 'KES', also: [n], rows: inc.rows, display: `${kes(avgInc)} received per month on average over ${n} months` } : undefined;

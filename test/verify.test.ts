@@ -89,3 +89,10 @@ describe('integrity downgrade', () => {
     expect(b.badge).not.toBe('unconfirmed');
   });
 });
+
+describe('period claim', () => {
+  it('accepts the transaction count in a period sentence', () => {
+    const period = compute('period', { txns })!;
+    expect(checkSentence(period, `My statement covers Sep 2026 to Nov 2026 (3 months, ${txns.length} transactions).`, ids).badge).toBe('verified');
+  });
+});

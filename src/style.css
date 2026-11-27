@@ -46,7 +46,7 @@ footer{max-width:1120px;margin:0 auto;padding:0 20px 30px;color:var(--mut);font-
 .proof footer small{display:block;font-size:11px;color:var(--mut)}
 .mono{font-family:ui-monospace,monospace}.tiny{font-size:10px;color:var(--mut)}.tiny.hash{word-break:break-all}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-.toggle{cursor:pointer}
+.toggle{cursor:pointer;flex-wrap:nowrap;align-items:flex-start;line-height:1.45}.toggle input{flex:none;margin:2px 0 0;width:16px;height:16px}
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#17142e;color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;z-index:9}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,.filebtn:focus-within{outline:3px solid #b9adff;outline-offset:1px}
 [hidden]{display:none!important}
@@ -55,3 +55,4 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   .proof{position:absolute;left:0;top:0;width:100%;border-color:#000}
   .top,.toast{display:none}
 }
+.callout{background:#fff8e6;border:1px solid #f3d38d;color:#6b4a00;border-radius:10px;padding:10px 12px;font-size:13px;margin:10px 0 0}
