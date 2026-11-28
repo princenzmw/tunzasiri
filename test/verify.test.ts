@@ -127,13 +127,13 @@ describe('compact proof codec for QR codes and links', () => {
       claims: cl.map((c) => ({ id: c.id, label: c.label, value: c.value, unit: c.unit, text: c.display, badge: 'verified' as const })),
       integrity: { transactions: txns.length, chainChecked: txns.length - 1, chainBreaks: 0 }, sourceCommitment: await commit(txns, 'salt') };
     const hash = await proofHash(proof);
-    return { proof, hash, code: encodeCompact(proof, hash) };
+    return { proof, hash, code: await encodeCompact(proof, hash) };
   };
 
   it('round-trips losslessly, so the recipient recomputes the same hash offline', async () => {
     const { decodeCompact, verifyExport, proofHash } = await import('../src/lib/verify');
     const { proof, hash, code } = await mk();
-    const d = decodeCompact(code)!;
+    const d = (await decodeCompact(code))!;
     expect(d.proof).toEqual(proof);
     expect(await proofHash(d.proof)).toBe(hash);
     const r = await verifyExport(`https://tunzasiri.web.app/#v=${code}`);
@@ -141,11 +141,33 @@ describe('compact proof codec for QR codes and links', () => {
     expect(code.length).toBeLessThan(700); // keeps the QR code scannable
   });
 
+  it('round-trips every preset and any 1-character edit of the shared code is rejected', async () => {
+    const { parseAll } = await import('../src/lib/parse');
+    const { SAMPLE } = await import('../src/lib/sample');
+    const { computeAll, PRESETS } = await import('../src/lib/proof');
+    const { proofHash, commit, encodeCompact, decodeCompact, verifyExport } = await import('../src/lib/verify');
+    const txns = parseAll(SAMPLE);
+    for (const pr of PRESETS) {
+      const cl = computeAll(pr.claims, { txns, rentKES: 18000, loanKES: 50000 } as any);
+      const proof = { v: 1 as const, app: 'TunzaSiri' as const, requester: { type: pr.id as any, label: pr.label }, issued: '2026-11-28',
+        claims: cl.map((c) => ({ id: c.id, label: c.label, value: c.value, unit: c.unit, text: c.display, badge: 'verified' as const })),
+        integrity: { transactions: txns.length, chainChecked: txns.length - 1, chainBreaks: 0 }, sourceCommitment: await commit(txns, 'salt') };
+      const hash = await proofHash(proof);
+      const code = await encodeCompact(proof, hash);
+      expect((await decodeCompact(code))!.proof).toEqual(proof);
+      expect((await verifyExport('#v=' + code)).ok).toBe(true);
+      for (const i of [5, Math.floor(code.length / 2), code.length - 3]) {
+        const edited = code.slice(0, i) + (code[i] === 'A' ? 'B' : 'A') + code.slice(i + 1);
+        expect((await verifyExport('#v=' + edited)).ok).toBe(false);
+      }
+    }
+  });
+
   it('detects a tampered figure inside a valid-looking link', async () => {
     const { encodeCompact, verifyExport } = await import('../src/lib/verify');
     const { proof, hash } = await mk();
     const forged = { ...proof, claims: proof.claims.map((c) => (c.id === 'avg_income' ? { ...c, value: 99000, text: 'KES 99,000 received per month on average over 3 months' } : c)) };
-    const r = await verifyExport('#v=' + encodeCompact(forged, hash));
+    const r = await verifyExport('#v=' + (await encodeCompact(forged, hash)));
     expect(r.ok).toBe(false);
     expect(r.reason).toMatch(/changed after it was issued/);
   });
@@ -153,9 +175,15 @@ describe('compact proof codec for QR codes and links', () => {
   it('rejects damaged, truncated and oversized codes safely', async () => {
     const { decodeCompact, verifyExport } = await import('../src/lib/verify');
     const { code } = await mk();
-    expect(decodeCompact(code.slice(0, code.length - 9))).toBeUndefined();
-    expect(decodeCompact('x'.repeat(5000))).toBeUndefined();
-    expect(decodeCompact('<script>')).toBeUndefined();
+    expect(await decodeCompact(code.slice(0, code.length - 9))).toBeUndefined();
+    expect(await decodeCompact('x'.repeat(5000))).toBeUndefined();
+    expect(await decodeCompact('<script>')).toBeUndefined();
+    expect(await decodeCompact('')).toBeUndefined();
+    // a deflate "bomb": tiny input that inflates far past the cap must fail safely
+    const big = new Uint8Array(await new Response(new Blob([new Uint8Array(2_000_000).fill(65)]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+    const b64 = btoa(String.fromCharCode(...big)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    expect(b64.length).toBeLessThan(4096);
+    expect(await decodeCompact(b64)).toBeUndefined();
     expect((await verifyExport('#v=' + code.slice(0, 30) + 'Q' + code.slice(31))).ok).toBe(false);
   });
 });

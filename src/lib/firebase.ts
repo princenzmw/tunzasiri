@@ -1,5 +1,5 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
-import { initializeAppCheck, ReCaptchaEnterpriseProvider, ReCaptchaV3Provider } from 'firebase/app-check';
+import { initializeAppCheck, getToken, ReCaptchaEnterpriseProvider, ReCaptchaV3Provider, type AppCheck } from 'firebase/app-check';
 import { getRemoteConfig, fetchAndActivate, getValue } from 'firebase/remote-config';
 import { getAuth, signInAnonymously } from 'firebase/auth';
 import { getFirestore, doc, setDoc, getDoc, serverTimestamp } from 'firebase/firestore';
@@ -24,6 +24,7 @@ export const appCheckOn = () => Boolean(recaptchaKey || recaptchaV3 || debugToke
 export const configured = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId);
 
 let app: FirebaseApp | undefined;
+let appCheck: AppCheck | undefined;
 export function firebaseApp(): FirebaseApp | undefined {
   if (!configured) return undefined;
   if (app) return app;
@@ -31,12 +32,25 @@ export function firebaseApp(): FirebaseApp | undefined {
   // App Check is required by Firebase AI Logic. In local/dev builds a debug token is used.
   if (debugToken) (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN = debugToken;
   if (recaptchaKey || recaptchaV3 || debugToken) {
-    initializeAppCheck(app, {
+    appCheck = initializeAppCheck(app, {
       provider: recaptchaV3 && !recaptchaKey ? new ReCaptchaV3Provider(recaptchaV3) : new ReCaptchaEnterpriseProvider(recaptchaKey || 'debug-token-mode'),
       isTokenAutoRefreshEnabled: true,
     });
   }
   return app;
+}
+
+let gate: { ok: boolean; at: number } | undefined;
+let gateP: Promise<boolean> | undefined;
+/**
+ * Can the cloud be reached AND will it accept this browser? A blocked reCAPTCHA/Firebase host would otherwise leave the
+ * first AI call hanging until the 8 s AI timeout. We learn that within 2.5 s, once (retried after 30 s), and the app then
+ * goes straight to the built-in rules. Not applicable (true) when App Check isn't configured.
+ */
+export function cloudReady(): Promise<boolean> {
+  if (!firebaseApp() || !appCheck) return Promise.resolve(true);
+  if (gate && (gate.ok || Date.now() - gate.at < 30_000)) return Promise.resolve(gate.ok);
+  return (gateP ??= timeout(getToken(appCheck, false), 2500).then((r) => !(r as { error?: unknown }).error).catch(() => false).then((ok) => { gate = { ok, at: Date.now() }; gateP = undefined; return ok; }));
 }
 
 /** Registry and config calls must never hang the UI (ad-blockers, firewalls, flaky data): 5 s cap. */
@@ -54,6 +68,16 @@ export const DEFAULTS = {
 };
 export type Flags = typeof DEFAULTS;
 
+/**
+ * Default AI mode from Remote Config. `mode_default` wins when it has been set remotely; otherwise the legacy
+ * `allow_cloud_default` flag still works (true -> auto, false -> device only); otherwise 'auto'.
+ */
+export function resolveMode(modeValue: string, modeSource: string, allowValue: boolean, allowSource: string): string {
+  if (modeSource === 'remote' && ['auto', 'device', 'rules'].includes(modeValue)) return modeValue;
+  if (allowSource === 'remote') return allowValue ? 'auto' : 'device';
+  return DEFAULTS.mode_default;
+}
+
 export async function loadFlags(): Promise<Flags> {
   const a = firebaseApp();
   if (!a) return { ...DEFAULTS };
@@ -62,11 +86,11 @@ export async function loadFlags(): Promise<Flags> {
     rc.settings.minimumFetchIntervalMillis = 60 * 60 * 1000;
     rc.defaultConfig = DEFAULTS as any;
     await timeout(fetchAndActivate(rc), 3000);
-    const mode = getValue(rc, 'mode_default').asString();
+    const m = getValue(rc, 'mode_default'), l = getValue(rc, 'allow_cloud_default');
     return {
       cloud_model: getValue(rc, 'cloud_model').asString() || DEFAULTS.cloud_model,
       prompt_version: getValue(rc, 'prompt_version').asString() || DEFAULTS.prompt_version,
-      mode_default: ['auto', 'device', 'rules'].includes(mode) ? mode : DEFAULTS.mode_default,
+      mode_default: resolveMode(m.asString(), m.getSource(), l.asBoolean(), l.getSource()),
     };
   } catch {
     return { ...DEFAULTS };

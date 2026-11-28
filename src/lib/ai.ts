@@ -1,5 +1,5 @@
 import { getAI, getGenerativeModel, GoogleAIBackend, InferenceMode, Schema, type GenerativeModel } from 'firebase/ai';
-import { firebaseApp, type Flags } from './firebase';
+import { firebaseApp, cloudReady, type Flags } from './firebase';
 import { CLAIMS, rulesPick, type ClaimId, type ClaimValue } from './proof';
 import { extractNumbers } from './verify';
 
@@ -19,18 +19,21 @@ export interface AIResult<T> { value: T; source: Source; ms: number; bytes: numb
 
 export const AI_TIMEOUT_MS = 8000;
 export const COVER_TIMEOUT_MS = 12000;
+export const STREAM_STALL_MS = 5000;
 
 /** Last AI failure, so the UI can explain a fallback calmly instead of failing silently. */
 export let lastAIError = '';
-const why = (e: unknown) => {
-  console.warn('[TunzaSiri AI]', e);
-  const m = String((e as any)?.message ?? e);
-  lastAIError = /timeout/i.test(m) ? 'the AI took too long'
-    : /429|quota|exhaust/i.test(m) ? 'the free AI quota is busy'
-    : /app ?check|attestation|401|403/i.test(m) ? 'the cloud could not verify this browser'
+/** Calm, human reason for a failed AI call (never shown as an error: the app silently uses rules instead). */
+export function describeAIError(e: unknown): string {
+  const m = String((e as any)?.message ?? e) + ' ' + String((e as any)?.customErrorData?.status ?? '');
+  return /timeout|stalled/i.test(m) ? 'the AI took too long'
+    : /unreachable/i.test(m) ? 'the cloud is not reachable'
+    : /\b429\b|quota|exhaust|too many requests|rate/i.test(m) ? 'the free AI quota is busy'
+    : /app ?check|attestation|\b401\b|\b403\b/i.test(m) ? 'the cloud could not verify this browser'
     : /LanguageModel|on-device|API_NOT_ENABLED|not available/i.test(m) ? 'on-device AI is not available here'
     : 'the AI call failed';
-};
+}
+const why = (e: unknown) => { console.warn('[TunzaSiri AI]', e); lastAIError = describeAIError(e); };
 
 export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -138,18 +141,20 @@ export function scrubRequest(request: string): string {
     .slice(0, 300);
 }
 
-export interface PickInput { requester: string; request: string; facts: ClaimValue[]; hasRent: boolean; hasLoan: boolean; typical: ClaimId[] }
+export interface PickInput {
+  requester: string; request: string; facts: ClaimValue[]; typical: ClaimId[];
+  /** Only the "Someone else" requester sends free text; presets send none (the request is still used locally). */
+  sendRequest: boolean;
+}
 
-/** Exactly what the fact picker sends (to Nano or the cloud): fact NAMES and descriptions only, never values. */
+/** Exactly what the fact picker sends (to Nano or the cloud): fact names and descriptions only, never values. */
 export function pickPayload(i: PickInput) {
   const available = new Set(i.facts.map((f) => f.id));
   return {
-    task: 'choose-minimum-facts',
     requester: i.requester,
-    request: scrubRequest(i.request),
-    context: { proposedRentGiven: i.hasRent, loanAmountGiven: i.hasLoan },
+    request: i.sendRequest ? scrubRequest(i.request) : '',
     typical: i.typical.filter((id) => available.has(id)),
-    facts: CLAIMS.filter((c) => available.has(c.id)).map((c) => ({ id: c.id, name: c.label, meaning: c.describe })),
+    availableFacts: CLAIMS.filter((c) => available.has(c.id)).map((c) => ({ id: c.id, label: c.label, describe: c.describe })),
   };
 }
 
@@ -207,10 +212,9 @@ export function pickPrompt(p: ReturnType<typeof pickPayload>): string {
 You only see the NAMES of facts. You never see amounts. Do not write any numbers.
 Requester: ${p.requester}
 What they asked for: ${p.request || '(not specified)'}
-Proposed rent given: ${p.context.proposedRentGiven ? 'yes' : 'no'}. Loan amount given: ${p.context.loanAmountGiven ? 'yes' : 'no'}.
 Typical facts for this requester: ${p.typical.join(', ') || 'period, avg_income'}
 Available facts (id: name, meaning):
-${p.facts.map((f) => `- ${f.id}: ${f.name}, ${f.meaning}`).join('\n')}
+${p.availableFacts.map((f) => `- ${f.id}: ${f.label}, ${f.describe}`).join('\n')}
 
 Rules:
 1. Data minimisation is the core rule. Start from the typical list. Add a fact ONLY if "What they asked for" clearly needs it. Never pick everything.
@@ -228,6 +232,7 @@ export async function pickClaims(i: PickInput): Promise<AIResult<Pick> | undefin
   const prompt = pickPrompt(payload);
   const t0 = performance.now();
   try {
+    if (routedMode === InferenceMode.ONLY_IN_CLOUD && !(await cloudReady())) throw new Error('cloud unreachable');
     const res = await withTimeout(pickerModel.generateContent(prompt), AI_TIMEOUT_MS);
     const parsed = JSON.parse(res.response.text()) as { claims?: { id: ClaimId; reason?: string }[]; withheld?: string[] };
     const raw = (parsed.claims ?? []).map((c) => ({ id: c.id, sentence: '', reason: cleanText(c.reason ?? '') }));
@@ -242,38 +247,33 @@ export async function pickClaims(i: PickInput): Promise<AIResult<Pick> | undefin
 // Cover note with placeholders: the model writes words, the device fills in numbers.
 // ---------------------------------------------------------------------------------------------
 export type Lang = 'en' | 'sw';
-export interface CoverInput { requester: string; lang: Lang; claims: { id: string; label: string; text: string }[]; period: string; hash: string }
+export interface CoverClaim { id: string; label: string; text: string; textSw: string }
+export interface CoverInput { requester: string; lang: Lang; claims: CoverClaim[]; period: string; hash: string }
 
-export const token = (id: string) => `{${id.toUpperCase()}}`;
 export const PERIOD_TOKEN = '{PERIOD}';
+export const BULLETS_TOKEN = '{CLAIMS_BULLETS}';
 export const PROOF_TOKEN = '{PROOF_ID}';
+const TOKENS = [PERIOD_TOKEN, BULLETS_TOKEN, PROOF_TOKEN];
 
-/** Exactly what the cover-note prompt contains: requester type, language, fact names and placeholder tokens. */
+/** Deterministic bullet list: English display, or native Kiswahili displaySw. Built on the device only. */
+export const coverBullets = (i: CoverInput) => i.claims.map((c) => '- ' + (i.lang === 'sw' ? c.textSw : c.text)).join('\n');
+
+/** Exactly what the cover-note prompt contains: requester type, language and three placeholder tokens. Nothing else. */
 export function coverPayload(i: CoverInput) {
-  return {
-    task: 'cover-note', requester: i.requester, language: i.lang === 'sw' ? 'Kiswahili' : 'English',
-    placeholders: [PERIOD_TOKEN, PROOF_TOKEN, ...i.claims.map((c) => token(c.id))],
-    facts: i.claims.map((c) => ({ placeholder: token(c.id), name: c.label })),
-  };
+  return { requester: i.requester, language: i.lang === 'sw' ? 'Kiswahili' : 'English', placeholders: [...TOKENS] };
 }
 
 export function coverPrompt(p: ReturnType<typeof coverPayload>): string {
-  return `Write a short, warm, polite message (about one hundred words at most) in ${p.language}, written by an applicant to their ${p.requester}. Write as the applicant; do not mention any country or say where you are writing from.
+  return `Write a short, warm, polite message (about eighty words at most) in ${p.language}, written by an applicant to their ${p.requester}. Write as the applicant; do not mention any country or say where you are writing from.
 They were asked for a full mobile-money statement. Instead they share a verified summary covering ${PERIOD_TOKEN}.
-Explain kindly that the summary is enough to decide, then list each fact as its own bullet line using ONLY its placeholder token, exactly as written (the app replaces tokens with verified figures):
-${p.facts.map((f) => `- ${f.placeholder}  (${f.name})`).join('\n')}
-Mention that it can be checked with proof ID ${PROOF_TOKEN}, and offer to answer any specific question.
-Do NOT write any digits or amounts yourself. No names, no [brackets], no sign-off name. Keep every {TOKEN} exactly as written.`;
+Explain kindly that the summary is enough to decide. On its own line write exactly ${BULLETS_TOKEN} (the app replaces it with the verified facts). Mention that it can be checked with proof ID ${PROOF_TOKEN}, and offer to answer any specific question.
+Do NOT write any digits or amounts yourself. No names, no [brackets], no sign-off name. Keep every {TOKEN} exactly as written, in ${p.language === 'Kiswahili' ? 'natural, fluent Kiswahili' : 'plain English'}.`;
 }
 
-/** Replace tokens with verified text. Returns undefined if a required token is missing (then the template is used). */
+/** Replace placeholders with verified text on the device. Returns undefined if one is missing (then the template is used). */
 export function fillCover(raw: string, i: CoverInput, partial = false): string | undefined {
-  let out = raw;
-  const need = [PERIOD_TOKEN, PROOF_TOKEN, ...i.claims.map((c) => token(c.id))];
-  if (!partial && !need.every((t) => out.includes(t))) return undefined;
-  out = out.split(PERIOD_TOKEN).join(i.period).split(PROOF_TOKEN).join(i.hash);
-  for (const c of i.claims) out = out.split(token(c.id)).join(c.text);
-  return out;
+  if (!partial && !TOKENS.every((t) => raw.includes(t))) return undefined;
+  return raw.split(PERIOD_TOKEN).join(i.period).split(BULLETS_TOKEN).join(coverBullets(i)).split(PROOF_TOKEN).join(i.hash);
 }
 
 /** Model text must contain no figures of its own (tokens removed first). */
@@ -289,9 +289,16 @@ export async function coverNote(i: CoverInput, onText: (filled: string) => void)
   const t0 = performance.now();
   let raw = '';
   try {
+    if (routedMode === InferenceMode.ONLY_IN_CLOUD && !(await cloudReady())) throw new Error('cloud unreachable');
     await withTimeout((async () => {
-      const res = await coverModel!.generateContentStream(prompt);
-      for await (const c of res.stream) { raw += c.text(); onText(fillCover(raw, i, true) ?? raw); }
+      const res = await withTimeout(coverModel!.generateContentStream(prompt), AI_TIMEOUT_MS);
+      const it = res.stream[Symbol.asyncIterator]();
+      for (;;) {
+        // A stream that stops producing chunks for 5 s is treated as stalled.
+        const n = await withTimeout(it.next(), STREAM_STALL_MS).catch((e) => { throw /^timeout/.test(String(e?.message)) ? new Error('stalled: no data for 5 s') : e; });
+        if (n.done) break;
+        raw += n.value.text(); onText(fillCover(raw, i, true) ?? raw);
+      }
       const r = await res.response;
       (coverNote as any)._src = String(r.inferenceSource ?? '').toLowerCase();
     })(), COVER_TIMEOUT_MS);
@@ -305,7 +312,7 @@ export async function coverNote(i: CoverInput, onText: (filled: string) => void)
 
 /** Rules fallback: a template, so the app still works with no AI at all. */
 export function coverTemplate(i: CoverInput): string {
-  const bullets = i.claims.map((c) => '• ' + c.text).join('\n');
+  const bullets = i.claims.map((c) => '• ' + (i.lang === 'sw' ? c.textSw : c.text)).join('\n');
   return i.lang === 'sw'
     ? `Habari,\n\nAsante kwa ombi lako la taarifa ya M-Pesa. Badala ya taarifa kamili, ninatuma muhtasari uliothibitishwa (${i.period}) unaoonyesha kile unachohitaji:\n\n${bullets}\n\nKitambulisho cha uthibitisho: ${i.hash}. Kama una swali mahususi, niko tayari kujibu.\n\nAsante.`
     : `Hello,\n\nThank you for asking for my M-Pesa statement. Instead of the full statement, I'm sharing a verified summary (${i.period}) that covers what you need:\n\n${bullets}\n\nProof ID: ${i.hash}. If you need anything specific, I'm happy to answer.\n\nThank you.`;

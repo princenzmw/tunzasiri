@@ -3,7 +3,8 @@ import { parseAll } from '../src/lib/parse';
 import { SAMPLE } from '../src/lib/sample';
 import { CLAIMS, PRESETS, computeAll } from '../src/lib/proof';
 import { InferenceMode } from 'firebase/ai';
-import { minimizeSelection, pickPayload, pickPrompt, scrubRequest, payloadHasNoFigures, coverPayload, coverPrompt, fillCover, coverHasOwnFigures, token, PERIOD_TOKEN, PROOF_TOKEN, routeFor, withTimeout, sourceOf } from '../src/lib/ai';
+import { resolveMode } from '../src/lib/firebase';
+import { minimizeSelection, pickPayload, pickPrompt, scrubRequest, payloadHasNoFigures, coverPayload, coverPrompt, fillCover, coverHasOwnFigures, PERIOD_TOKEN, BULLETS_TOKEN, PROOF_TOKEN, routeFor, withTimeout, sourceOf, describeAIError, coverTemplate, STREAM_STALL_MS } from '../src/lib/ai';
 
 const txns = parseAll(SAMPLE);
 const facts = computeAll(CLAIMS.map((c) => c.id), { txns, rentKES: 18000 });
@@ -50,7 +51,7 @@ describe('AI data minimization and payload scrubbing', () => {
 });
 
 describe('zero-figure payloads (the privacy rule)', () => {
-  const input = { requester: 'Landlord / agent', request: 'Need to see I can pay KES 18,000 rent, income 49000', facts, hasRent: true, hasLoan: false, typical: landlordPreset.claims };
+  const input = { requester: 'Landlord / agent', request: 'Need to see I can pay KES 18,000 rent, income 49000', facts, sendRequest: true, typical: landlordPreset.claims };
 
   it('the picker payload carries fact names only, never values or wording with figures', () => {
     const p = pickPayload(input);
@@ -58,7 +59,9 @@ describe('zero-figure payloads (the privacy rule)', () => {
     const s = JSON.stringify(p);
     for (const f of facts) expect(s).not.toContain(f.display);
     expect(s).not.toMatch(/KIBO|NAIVAS|NJERI|SUNRISE/);
-    expect(p.facts.map((f) => f.id)).toContain('avg_income');
+    expect(p.availableFacts.map((f) => f.id)).toContain('avg_income');
+    expect(Object.keys(p).sort()).toEqual(['availableFacts', 'request', 'requester', 'typical']);
+    expect(pickPayload({ ...input, sendRequest: false }).request).toBe('');
   });
 
   it('the picker prompt text itself has no figures from the statement', () => {
@@ -68,23 +71,82 @@ describe('zero-figure payloads (the privacy rule)', () => {
 
   it('the cover-note payload and prompt carry placeholders, not numbers', () => {
     const ci = { requester: 'landlord', lang: 'en' as const, period: 'Sep 2026 – Nov 2026', hash: 'TS-AAAA-BBBB-CCCC',
-      claims: facts.slice(1, 4).map((f) => ({ id: f.id, label: f.label, text: f.display })) };
+      claims: facts.slice(1, 4).map((f) => ({ id: f.id, label: f.label, text: f.display, textSw: f.displaySw })) };
     const p = coverPayload(ci);
     expect(payloadHasNoFigures(p, facts)).toBe(true);
     expect(payloadHasNoFigures(coverPrompt(p), facts)).toBe(true);
     expect(JSON.stringify(p)).not.toContain('TS-AAAA');
+    expect(p.placeholders).toEqual([PERIOD_TOKEN, BULLETS_TOKEN, PROOF_TOKEN]);
+    expect(Object.keys(p).sort()).toEqual(['language', 'placeholders', 'requester']);
+    for (const c of ci.claims) { expect(JSON.stringify(p)).not.toContain(c.text); expect(coverPrompt(p)).not.toContain(c.textSw); }
   });
 
-  it('fills placeholders on the device and rejects notes with missing tokens or invented figures', () => {
-    const ci = { requester: 'landlord', lang: 'en' as const, period: 'Sep 2026 – Nov 2026', hash: 'TS-AAAA-BBBB-CCCC',
-      claims: [{ id: 'avg_income', label: 'Average monthly income', text: 'KES 49,000 received per month on average over 3 months' }] };
-    const raw = `Hello,\nMy summary covers ${PERIOD_TOKEN}:\n- ${token('avg_income')}\nProof ID ${PROOF_TOKEN}.`;
-    const filled = fillCover(raw, ci)!;
-    expect(filled).toContain('KES 49,000 received per month');
+  const ci = (lang: 'en' | 'sw') => ({ requester: 'landlord', lang, period: 'Sep 2026 – Nov 2026', hash: 'TS-AAAA-BBBB-CCCC',
+    claims: [{ id: 'avg_income', label: 'Average monthly income', text: 'KES 49,000 received per month on average over 3 months', textSw: 'Wastani wa KES 49,000 kwa mwezi kwa miezi 3' }] });
+  const raw = `Hello,\nMy summary covers ${PERIOD_TOKEN}:\n${BULLETS_TOKEN}\nProof ID ${PROOF_TOKEN}.`;
+
+  it('fills the three placeholders on the device (English)', () => {
+    const filled = fillCover(raw, ci('en'))!;
+    expect(filled).toContain('- KES 49,000 received per month');
     expect(filled).toContain('TS-AAAA-BBBB-CCCC');
-    expect(fillCover('Hello without tokens', ci)).toBeUndefined();
-    expect(coverHasOwnFigures('I earn about 60,000 a month {AVG_INCOME}')).toBe(true);
+    expect(filled).toContain('Sep 2026 – Nov 2026');
+    expect(filled).not.toMatch(/\{[A-Z_]+\}/);
+  });
+
+  it('fills with native Kiswahili claim text when the language is Kiswahili', () => {
+    const filled = fillCover(raw, ci('sw'))!;
+    expect(filled).toContain('Wastani wa KES 49,000 kwa mwezi');
+    expect(filled).not.toContain('received per month');
+  });
+
+  it('a missing placeholder or invented figures means the deterministic template is used instead', () => {
+    expect(fillCover('Hello without tokens', ci('en'))).toBeUndefined();
+    expect(fillCover(`Hi ${PERIOD_TOKEN} ${BULLETS_TOKEN}`, ci('en'))).toBeUndefined(); // no Proof ID
+    expect(coverHasOwnFigures('I earn about 60,000 a month ' + BULLETS_TOKEN)).toBe(true);
     expect(coverHasOwnFigures(raw)).toBe(false);
+    const t = coverTemplate(ci('sw'));
+    expect(t).toContain('Wastani wa KES 49,000');
+    expect(t).toContain('TS-AAAA-BBBB-CCCC');
+  });
+});
+
+describe('Kiswahili claim text', () => {
+  it('every claim has native displaySw, with the same figures, and no names or numbers from the raw statement', () => {
+    expect(facts.length).toBe(CLAIMS.length);
+    for (const f of facts) {
+      expect(f.displaySw.length).toBeGreaterThan(8);
+      expect(f.displaySw).not.toBe(f.display);
+      expect(f.displaySw).not.toMatch(/KIBO|NAIVAS|NJERI|SUNRISE|\b07\d{8}\b/);
+      const figs = (t: string) => (t.match(/KES [\d,]+|\d+%/g) ?? []).join('|');
+      expect(figs(f.displaySw)).toBe(figs(f.display));
+    }
+  });
+});
+
+describe('errors and timeouts', () => {
+  it('maps HTTP 429 / quota errors to a calm reason (the app then silently falls back to rules)', () => {
+    expect(describeAIError(new Error('[GoogleGenerativeAI Error]: 429 Too Many Requests'))).toBe('the free AI quota is busy');
+    expect(describeAIError({ message: 'RESOURCE_EXHAUSTED: quota exceeded' })).toBe('the free AI quota is busy');
+    expect(describeAIError(new Error('timeout'))).toBe('the AI took too long');
+    expect(describeAIError(new Error('cloud unreachable'))).toBe('the cloud is not reachable');
+    expect(describeAIError(new Error('stalled: no data for 5 s'))).toBe('the AI took too long');
+    expect(describeAIError(new Error('App Check token rejected 403'))).toBe('the cloud could not verify this browser');
+  });
+  it('a stream that stops yielding is cut off after the 5 s stall limit', async () => {
+    expect(STREAM_STALL_MS).toBe(5000);
+    const stalled = { next: () => new Promise<never>(() => {}) };
+    await expect(withTimeout(stalled.next(), 20)).rejects.toThrow(/timeout/);
+  });
+});
+
+describe('Remote Config mode_default', () => {
+  it('uses mode_default when set remotely, falls back to allow_cloud_default, else auto', () => {
+    expect(resolveMode('rules', 'remote', true, 'remote')).toBe('rules');
+    expect(resolveMode('device', 'remote', true, 'default')).toBe('device');
+    expect(resolveMode('auto', 'default', false, 'remote')).toBe('device');
+    expect(resolveMode('auto', 'default', true, 'remote')).toBe('auto');
+    expect(resolveMode('auto', 'default', false, 'default')).toBe('auto');
+    expect(resolveMode('bogus', 'remote', false, 'default')).toBe('auto');
   });
 });
 

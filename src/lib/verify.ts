@@ -1,7 +1,6 @@
 // Deterministic verification: recompute, compare, detect leaks, check the balance chain, hash the proof.
 import type { Txn } from './parse';
 import { CLAIMS, PRESETS, UNIT, type ClaimId, type ClaimValue, type RequesterId } from './proof';
-import { deflateSync, inflateSync, strToU8, strFromU8 } from 'fflate';
 
 export type Badge = 'verified' | 'mismatch' | 'leak' | 'no_figures' | 'unconfirmed';
 export interface Checked { claim: ClaimValue; sentence: string; badge: Badge; found: number[]; bad: number[]; leaks: string[]; final: string }
@@ -141,7 +140,7 @@ export async function verifyExport(input: string): Promise<VerifyResult> {
   if (!text) return { ok: false, reason: 'Paste a proof link or file first.' };
   const m = text.match(/[#&?]v=([A-Za-z0-9_-]+)/);
   if (m || /^[A-Za-z0-9_-]{40,}$/.test(text)) {
-    const d = decodeCompact(m ? m[1] : text);
+    const d = await decodeCompact(m ? m[1] : text);
     return d ? verifyProof(d.proof, d.hash) : { ok: false, reason: 'This link is damaged or was edited, so it cannot be read.' };
   }
   try {
@@ -157,22 +156,39 @@ export async function verifyExport(input: string): Promise<VerifyResult> {
 export const MAX_COMPACT = 4096;
 const b64u = (u: Uint8Array) => btoa(String.fromCharCode(...u)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64u = (s: string) => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
+export const MAX_INFLATED = 16384; // a 4 KB code can never legitimately inflate beyond this (guards against zip bombs)
+
+/** Native browser/Node streams: no compression library is shipped. Raw deflate = 'deflate-raw'. */
+async function pipe(data: Uint8Array, t: CompressionStream | DecompressionStream, limit = Infinity): Promise<Uint8Array> {
+  const reader = new Blob([data as BlobPart]).stream().pipeThrough(t as unknown as ReadableWritablePair<Uint8Array, Uint8Array>).getReader();
+  const parts: Uint8Array[] = []; let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.length;
+    if (n > limit) { await reader.cancel(); throw new Error('too large'); }
+    parts.push(value);
+  }
+  const out = new Uint8Array(n); let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}
 const BADGES: Badge[] = ['verified', 'mismatch', 'leak', 'no_figures', 'unconfirmed'];
 
-export function encodeCompact(proof: Proof, hash: string): string {
+export async function encodeCompact(proof: Proof, hash: string): Promise<string> {
   const c = {
     v: proof.v, r: proof.requester.type, i: proof.issued,
     c: proof.claims.map((x) => [x.id, x.value, x.text, BADGES.indexOf(x.badge)]),
     n: [proof.integrity.transactions, proof.integrity.chainChecked, proof.integrity.chainBreaks],
     s: proof.sourceCommitment, h: hash,
   };
-  return b64u(deflateSync(strToU8(JSON.stringify(c)), { level: 9 }));
+  return b64u(await pipe(new TextEncoder().encode(JSON.stringify(c)), new CompressionStream('deflate-raw')));
 }
 
-export function decodeCompact(code: string): { proof: Proof; hash: string } | undefined {
+export async function decodeCompact(code: string): Promise<{ proof: Proof; hash: string } | undefined> {
   try {
     if (!code || code.length > MAX_COMPACT || !/^[A-Za-z0-9_-]+$/.test(code)) return undefined;
-    const c = JSON.parse(strFromU8(inflateSync(unb64u(code))));
+    const c = JSON.parse(new TextDecoder().decode(await pipe(unb64u(code), new DecompressionStream('deflate-raw'), MAX_INFLATED)));
     const preset = PRESETS.find((p) => p.id === c.r);
     if (c.v !== 1 || !preset || !Array.isArray(c.c) || !Array.isArray(c.n) || typeof c.h !== 'string') return undefined;
     const claims = c.c.map(([id, value, text, b]: [ClaimId, number, string, number]) => {
@@ -189,4 +205,4 @@ export function decodeCompact(code: string): { proof: Proof; hash: string } | un
   } catch { return undefined; }
 }
 
-export const proofLink = (origin: string, proof: Proof, hash: string) => `${origin.replace(/\/$/, '')}/#v=${encodeCompact(proof, hash)}`;
+export const proofLink = async (origin: string, proof: Proof, hash: string) => `${origin.replace(/\/$/, '')}/#v=${await encodeCompact(proof, hash)}`;
