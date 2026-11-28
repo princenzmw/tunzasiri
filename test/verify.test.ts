@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { parseAll } from '../src/lib/parse';
 import { SAMPLE } from '../src/lib/sample';
 import { compute } from '../src/lib/proof';
-import { checkSentence, extractNumbers, identifiers, balanceChain, proofHash, verifyExport, commit, type Proof } from '../src/lib/verify';
+import { checkSentence, checkCoverNote, findLeaks, extractNumbers, identifiers, balanceChain, proofHash, verifyExport, commit, type Proof } from '../src/lib/verify';
 
 const txns = parseAll(SAMPLE);
 const ids = identifiers(txns);
@@ -94,5 +94,23 @@ describe('period claim', () => {
   it('accepts the transaction count in a period sentence', () => {
     const period = compute('period', { txns })!;
     expect(checkSentence(period, `My statement covers Sep 2026 to Nov 2026 (3 months, ${txns.length} transactions).`, ids).badge).toBe('verified');
+  });
+});
+
+describe('extended PII leak detection and cover note checking', () => {
+  it('catches Kenyan 01... numbers and email addresses', () => {
+    expect(findLeaks('Reach me on 0112345678 or +254 112 345 678', ids).length).toBeGreaterThanOrEqual(2);
+    expect(findLeaks('Send receipt to alice.w@example.co.ke', ids)).toContain('alice.w@example.co.ke');
+  });
+
+  it('flags stray numbers and leaks in cover notes while ignoring TS proof IDs', () => {
+    const period = compute('period', { txns })!;
+    const checked = [checkSentence(period, '', ids), checkSentence(avg, '', ids)];
+    const clean = checkCoverNote('Hello, my average income is KES 49,000 over 3 months. Proof ID: TS-AB12-CD34-EF56.', checked, ids);
+    expect(clean).toEqual({ leaks: [], stray: [] });
+
+    const tainted = checkCoverNote('I earn KES 75,000 from KIBO DESIGN STUDIO LTD via 0112345678.', checked, ids);
+    expect(tainted.stray).toContain(75000);
+    expect(tainted.leaks).toEqual(expect.arrayContaining(['KIBO DESIGN STUDIO LTD', '0112345678']));
   });
 });

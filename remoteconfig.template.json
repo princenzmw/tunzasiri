@@ -1,7 +1,7 @@
 {
   "parameters": {
-    "cloud_model": { "defaultValue": { "value": "gemini-3.5-flash-lite" }, "description": "Cloud model used ONLY for the cover note, and only with the redacted proof" },
+    "cloud_model": { "defaultValue": { "value": "gemini-3.5-flash-lite" }, "description": "Cloud model used for opt-in fallback (computed facts for selection, redacted proof for cover note)" },
     "prompt_version": { "defaultValue": { "value": "v1" } },
-    "allow_cloud_default": { "defaultValue": { "value": "false" }, "description": "Privacy default: cloud cover-note fallback off" }
+    "allow_cloud_default": { "defaultValue": { "value": "false" }, "description": "Privacy default: opt-in cloud fallback off" }
   }
 }

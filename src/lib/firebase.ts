@@ -75,13 +75,22 @@ async function uid(): Promise<string | undefined> {
   if (!auth.currentUser) await signInAnonymously(auth);
   return auth.currentUser?.uid;
 }
-export async function registerProof(hash: string, r: Registered): Promise<boolean> {
+export interface RegisterResult { status: 'created' | 'exists' | 'failed'; issued?: string }
+
+export async function registerProof(hash: string, r: Registered): Promise<RegisterResult> {
+  const existing = await lookupProof(hash).catch(() => undefined);
+  if (existing) return { status: 'exists', issued: existing.issued };
   const id = await uid().catch(() => undefined);
-  if (!id) return false;
+  if (!id) return { status: 'failed' };
   try {
     await setDoc(doc(getFirestore(firebaseApp()!), 'proofs', hash), { ...r, owner: id, createdAt: serverTimestamp() });
-    return true;
-  } catch { return false; }
+    return { status: 'created', issued: r.issued };
+  } catch (e) {
+    console.warn('[TunzaSiri Firestore]', e);
+    const recheck = await lookupProof(hash).catch(() => undefined);
+    if (recheck) return { status: 'exists', issued: recheck.issued };
+    return { status: 'failed' };
+  }
 }
 export async function lookupProof(hash: string): Promise<(Registered & { createdAt?: { toDate(): Date } }) | null | undefined> {
   const a = firebaseApp();

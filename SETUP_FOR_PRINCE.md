@@ -1,51 +1,25 @@
-# TunzaSiri: the only steps that need Prince
+# TunzaSiri: Morning Check and Final Submission Steps
 
-Deadline: **#BuildHybridAI closes Mon Dec 1, 2026 at 01:00 EAT** (Nov 30, 2:00 PM Pacific). The bot has done the code, tests, docs, screenshots and demo script. It has pushed nothing and deployed nothing.
+Deadline: **#BuildHybridAI 2026 closes Mon Dec 1, 2026 at 01:00 EAT** (Nov 30, 2:00 PM PST).
 
-## Done by the bot (Nov 26)
-- Firebase project `tunzasiri` on the free Spark plan, with no billing. It has AI Logic (Gemini Developer API), Anonymous Auth, Firestore (eur3) and Hosting.
-- App Check uses reCAPTCHA Enterprise and is enforced for AI Logic. The debug token is kept out of git and out of the public build.
-- The site is live at **https://tunzasiri.web.app**. Try the demo at https://tunzasiri.web.app/?demo
-- Tested end to end on the live site:
-  - the PDF statement loads
-  - the proof is built
-  - the proof ID is registered in Firestore
-  - the recipient check shows Authentic, and an edited file shows Not valid
-  - the cloud cover note works through Firebase AI Logic (`gemini-3.5-flash-lite`)
+## Completed Automatically Overnight
+- Fixed Gemini Nano over-selection so Landlord proofs select only the 4 to 5 minimal facts instead of dumping all 11 (`minimizeSelection` + prompt cap in `src/lib/ai.ts`).
+- Aligned all privacy copy in `index.html`, `src/main.ts`, `src/lib/ai.ts`, and `remoteconfig.template.json`.
+- Fixed Firestore re-registration so rebuilding an identical proof reports **Proof ID already registered** cleanly (`src/lib/firebase.ts`).
+- Extended leak detection and cloud request scrubbing for Kenyan `01...` / `07...` / `+254...` numbers, emails, and national IDs, plus cover-note figure and leak checking (`src/lib/verify.ts`).
+- Added **Copy JSON** on the proof card and **Load proof file (.json)** in the recipient checker (`src/main.ts`).
+- Redesigned UI into a clear archival **Sealed Financial Attestation** layout (`src/style.css`, `src/main.ts`, `index.html`).
+- Expanded Vitest coverage to **33 passing tests** (`npm test`), built production bundle (`npm run build`), updated screenshots (`docs/*.png`), pushed to `princenzmw/tunzasiri`, and deployed live to `https://tunzasiri.web.app`.
 
-## 5. Your steps, in order (about 45 minutes total)
-
-### A. Download Gemini Nano (10–30 min, mostly waiting)
-1. In Chrome on your EliteBook, open https://tunzasiri.web.app
-2. Click **Demo statement**, then **Build my proof privately**.
-3. Wait for "downloading Gemini Nano …%" to finish. When it's done, the top-left pill says **Gemini Nano ready**.
-4. Check it: `chrome://on-device-internals` → **Broker State → Models** → `nano_v3…` shows a size above 0 MiB.
-5. If the pill never says ready, tell the bot what `chrome://on-device-internals` → **Event Logs** shows.
-
-### B. Record the demo (about 15 min)
-- Follow `DEMO_SCRIPT.md`. Use Tab A `https://tunzasiri.web.app/` and Tab B `https://tunzasiri.web.app/?nonano`.
-- Recording tool options: the Windows Game Bar (Win+Alt+R) or OBS (free). Keep it under 3:00.
-
-### C. Upload to YouTube (5 min)
-- Upload the video and set visibility to **Public**.
-- Title: `TunzaSiri: share the proof, not your whole statement (#BuildHybridAI)`
-- Description:
-  ```
-  TunzaSiri turns an M-Pesa statement into a minimal, verified proof for a landlord, lender/SACCO or employer. Gemini Nano runs on-device via Firebase AI Logic to choose only the facts the requester needs; deterministic code verifies every figure; an opt-in cloud fallback only ever sees computed aggregates. Live: https://tunzasiri.web.app  Code: https://github.com/princenzmw/tunzasiri
-  Not affiliated with Safaricom PLC. All demo data is synthetic.
-  ```
-
-### D. Devpost (10 min), before Mon Dec 1, 01:00 EAT
-1. Go to https://firebasehybridaihackathon.devpost.com/ → **Join hackathon** (if you haven't) → **Enter a submission**.
-2. **Project name:** `TunzaSiri`. **Tagline:** copy it from DEVPOST.md.
-3. **About the project:** paste everything in DEVPOST.md from "## Inspiration" down. First fix the two ✏️ lines so they're true for you.
-4. **Built with:** `firebase-ai-logic, gemini-nano, gemini, app-check, recaptcha-enterprise, remote-config, firebase-authentication, cloud-firestore, firebase-hosting, typescript, vite, vitest, pdf.js`
-5. **Try it out links:** `https://tunzasiri.web.app` and `https://github.com/princenzmw/tunzasiri` (the bot publishes the repo once you OK it).
-6. **Video demo link:** your YouTube URL.
-7. **Platform:** Web (Chrome).
-8. **Image gallery:** upload `docs/2-proof.png`, `docs/6-cover-note.png`, `docs/3-tamper.png`, `docs/4-mobile.png`, `docs/1-landing.png`.
-9. Tick the rules box and click **Submit**. Saving a draft is fine too; you can edit until the deadline.
-
-### Things the bot still needs you to OK
-- **Publish the repo** `princenzmw/tunzasiri` (public, Apache-2.0 licence shown in About). This needs `gh auth login` on the bot's computer, or your approval to push.
-- **Trademark hygiene:** no M-PESA or Safaricom logo in the video, thumbnail or gallery. The disclaimer is already in the app, README and every proof card.
+## Quick Morning Steps (about 15 minutes)
+1. **Verify updated Nano behavior on your Chrome (2 min):**
+   - Open `https://tunzasiri.web.app` in desktop Chrome (where Gemini Nano is already downloaded).
+   - Select **Landlord / agent**, rent `18000`, click **Demo statement**, click **Build my proof privately**.
+   - Confirm the status badge says **On-device · Gemini Nano** and the Proof card now shows only the minimal landlord facts (not loans, savings, or lowest balance).
+2. **Record final demo video (5 to 10 min):**
+   - Pre-mastered narration audio and `.srt` captions matching `DEMO_SCRIPT.md` are ready in `d:\Clones\CAREER\PRINCENZMW\BETTER_ME\videos\TunzaSiri_Demo_Voiceover.wav` and `TunzaSiri_Demo_Narration.srt`.
+   - Record your Chrome screen following `DEMO_SCRIPT.md` (with Tab A `https://tunzasiri.web.app/` and Tab B `https://tunzasiri.web.app/?nonano`) or drop your screen capture so audio + video mux cleanly under 3:00, then upload Public to YouTube.
+3. **Check `DEVPOST.md` and submit on `#BuildHybridAI 2026`:**
+   - Review the two `✏️` lines in `DEVPOST.md` (personal inspiration note and AI assistance disclosure).
+   - Submit **TunzaSiri** as your second `#BuildHybridAI 2026` entry (Devpost rules permit multiple substantially different submissions per entrant).
+   - Gallery images ready in `docs/`: `2-proof.png`, `6-cover-note.png`, `3-tamper.png`, `5-recipient-check.png`, `4-mobile.png`, `1-landing.png`.

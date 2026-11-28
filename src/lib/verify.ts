@@ -30,18 +30,20 @@ export function identifiers(txns: Txn[]): string[] {
     s.add(t.code);
     if (t.account && t.account.length >= 4) s.add(t.account);
     for (const w of (t.party ?? '').split(/\s+-\s+/)) if (w.trim().length >= 4 && !/^airtime$/i.test(w.trim())) s.add(w.trim());
-    for (const p of t.raw.match(/\b(?:\+?254|0)7\d{8}\b|\b0?7\d\d\*+\d\d\b/g) ?? []) s.add(p);
+    for (const p of t.raw.match(/\b(?:\+?254|0)[17]\d{8}\b|\b0?[17]\d\d\*+\d\d\b/g) ?? []) s.add(p);
   }
   return [...s];
 }
 
-const PHONE = /(?:\+?254|0)\s?7\d{2}\s?\d{3}\s?\d{3}\b/g;
+const PHONE = /(?:\+?254|0)\s?[17]\d{2}\s?\d{3}\s?\d{3}\b/g;
+const EMAIL = /\b[\w.+-]+@[\w-]+\.[\w.-]+\b/g;
 const CODE = /\b[A-Z]{2,3}[A-Z0-9]{7,8}\b/g;
 
 export function findLeaks(text: string, ids: string[]): string[] {
   const low = text.toLowerCase();
   const hits = ids.filter((i) => low.includes(i.toLowerCase()));
   for (const m of text.match(PHONE) ?? []) hits.push(m);
+  for (const m of text.match(EMAIL) ?? []) hits.push(m);
   for (const m of text.match(CODE) ?? []) if (/\d/.test(m)) hits.push(m);
   return [...new Set(hits)];
 }
@@ -49,7 +51,17 @@ export function findLeaks(text: string, ids: string[]): string[] {
 export function redact(text: string, leaks: string[]): string {
   let t = text;
   for (const l of leaks.sort((a, b) => b.length - a.length)) t = t.split(new RegExp(l.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')).join('███');
-  return t.replace(PHONE, '███');
+  return t.replace(PHONE, '███').replace(EMAIL, '███');
+}
+
+/** Check a drafted cover note for leaked identifiers and figures missing from the proof card. */
+export function checkCoverNote(text: string, checked: Checked[], ids: string[]): { leaks: string[]; stray: number[] } {
+  const leaks = findLeaks(text, ids);
+  const allowed = checked.flatMap((c) => [c.claim.value, ...c.claim.also]);
+  const stray = extractNumbers(text.replace(/TS-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}/g, ''))
+    .map((x) => x.n)
+    .filter((n) => !allowed.some((a) => Math.abs(n - a) <= Math.max(Math.abs(a) * 0.01, a >= 1000 ? 50 : 0.5)));
+  return { leaks, stray };
 }
 
 /** Check one AI-written sentence against the recomputed claim. The deterministic display always wins. */

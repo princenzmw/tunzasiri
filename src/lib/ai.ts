@@ -1,13 +1,17 @@
 import { getAI, getGenerativeModel, GoogleAIBackend, InferenceMode, Schema, type GenerativeModel } from 'firebase/ai';
 import { firebaseApp, type Flags } from './firebase';
-import { CLAIMS, type ClaimId, type ClaimValue } from './proof';
+import { CLAIMS, rulesPick, type ClaimId, type ClaimValue } from './proof';
 
 export type Source = 'on_device' | 'in_cloud' | 'rules';
 export interface AIResult<T> { value: T; source: Source }
 
 /** Last AI failure, so the UI can say why it fell back instead of failing silently. */
 export let lastAIError = '';
-const why = (e: unknown) => { const m = String((e as any)?.message ?? e); lastAIError = /app ?check|attestation|401|403/i.test(m) ? 'the cloud could not verify this browser (App Check)' : /LanguageModel|on-device|API_NOT_ENABLED/i.test(m) ? 'Gemini Nano is not available' : 'the AI call failed'; };
+const why = (e: unknown) => {
+  console.warn('[TunzaSiri AI]', e);
+  const m = String((e as any)?.message ?? e);
+  lastAIError = /app ?check|attestation|401|403/i.test(m) ? 'the cloud could not verify this browser (App Check)' : /LanguageModel|on-device|API_NOT_ENABLED/i.test(m) ? 'Gemini Nano is not available' : 'the AI call failed';
+};
 
 // pickerModel: chooses which computed facts THIS requester needs. It only ever sees code-computed aggregates
 // (never transactions, names or numbers of people). ONLY_ON_DEVICE by default; PREFER_ON_DEVICE (cloud
@@ -71,9 +75,13 @@ export async function warmUp(onProgress?: (p: number) => void): Promise<string> 
   } catch { return 'unavailable'; }
 }
 
-/** What the picker may send to the cloud (only with opt-in, only when Nano is unavailable): computed facts + the request. */
+/** What the picker may send to the cloud (only with opt-in, only when Nano is unavailable): computed facts + scrubbed request. */
 export function pickPayload(requester: string, request: string, facts: ClaimValue[]) {
-  return { requester, request: request.replace(/(?:\+?254|0)\s?7\d{2}\s?\d{3}\s?\d{3}/g, '███'), facts: facts.map((f) => `${f.id}: ${f.display}`) };
+  const scrubbedRequest = request
+    .replace(/(?:\+?254|0)\s?[17]\d{2}\s?\d{3}\s?\d{3}/g, '███')
+    .replace(/\b[\w.+-]+@[\w-]+\.[\w.-]+\b/g, '███')
+    .replace(/\b\d{7,8}\b/g, '███');
+  return { requester, request: scrubbedRequest, facts: facts.map((f) => `${f.id}: ${f.display}`) };
 }
 
 export async function onDeviceStatus(): Promise<string> {
@@ -84,38 +92,79 @@ export async function onDeviceStatus(): Promise<string> {
 
 export interface Pick { claims: { id: ClaimId; sentence: string }[]; withheld: string[] }
 
-/** On-device only: choose the minimum set of facts this requester needs and phrase each one. */
-export async function pickClaims(requester: string, request: string, facts: ClaimValue[], typical: string[] = []): Promise<AIResult<Pick> | undefined> {
+/**
+ * Guard against over-selection (e.g. a small on-device model returning all 11 facts):
+ * trim back to the requester's typical set plus any facts explicitly named in the request,
+ * while ensuring "period" is always included.
+ */
+export function minimizeSelection(
+  rawClaims: { id: ClaimId; sentence: string }[],
+  typical: ClaimId[],
+  request: string,
+  facts: ClaimValue[],
+  rawWithheld: string[] = [],
+): Pick {
+  const known = new Set(facts.map((f) => f.id));
+  const seen = new Set<ClaimId>();
+  let claims = (rawClaims ?? []).filter((c) => known.has(c.id) && !seen.has(c.id) && seen.add(c.id));
+  const withheld = (rawWithheld ?? []).map((s) => String(s).trim()).filter(Boolean);
+
+  const availableTypical = typical.filter((id) => known.has(id));
+  if (availableTypical.length > 0 && claims.length > availableTypical.length + 1) {
+    const requestedIds = request.trim() ? rulesPick(request) : [];
+    const allowed = new Set<ClaimId>(['period', ...availableTypical, ...requestedIds]);
+    const kept = claims.filter((c) => allowed.has(c.id));
+    const dropped = claims.filter((c) => !allowed.has(c.id));
+    if (kept.length >= 2) {
+      claims = kept;
+      for (const d of dropped) {
+        const label = facts.find((f) => f.id === d.id)?.label?.toLowerCase();
+        if (label && !withheld.some((w) => w.toLowerCase() === label)) withheld.push(label);
+      }
+    }
+  }
+
+  if (known.has('period') && !claims.some((c) => c.id === 'period')) {
+    claims.unshift({ id: 'period', sentence: '' });
+  }
+
+  return { claims, withheld: withheld.slice(0, 6) };
+}
+
+/** On-device first (opt-in cloud fallback): choose the minimum set of facts this requester needs and phrase each one. */
+export async function pickClaims(requester: string, request: string, facts: ClaimValue[], typical: ClaimId[] = []): Promise<AIResult<Pick> | undefined> {
   lastAIError = '';
   if (!pickerModel || !facts.length) return undefined;
   request = pickPayload(requester, request, facts).request;
+  const availTypical = typical.filter((id) => facts.some((f) => f.id === id));
+  const target = Math.max(availTypical.length, 3);
   const prompt = `You help a Kenyan share the MINIMUM financial proof a requester legitimately needs, instead of a full mobile-money statement.
 Requester: ${requester}
 What they asked for: ${request || '(not specified)'}
-What this kind of requester usually needs (a guide, not a rule): ${typical.join(', ') || 'n/a'}
+Typical facts for this requester: ${availTypical.join(', ') || 'period, avg_income'}
 Available verified facts (id: wording):
 ${facts.map((f) => `- ${f.id}: ${f.display}`).join('\n')}
 
 Rules:
-1. Pick ONLY the facts this requester needs to make their decision. Fewer is better. Always include "period".
-2. For each picked fact, write one short, polite sentence in English that uses EXACTLY the figures in its wording. Do not compute new numbers.
-3. Never mention names, phone numbers, transaction codes, or specific purchases.
-4. In "withheld", list in a few words what you deliberately left out and that this requester does not need (e.g. "who you send money to").
+1. Data minimization is the core rule. Pick ONLY ${Math.min(3, target)} to ${target} facts out of ${facts.length} available. Do NOT select all facts.
+2. Start from the typical list (${availTypical.join(', ') || 'period, avg_income'}). Add another fact ONLY if "What they asked for" explicitly mentions it. Leave loan_repayments, savings, lowest_balance, and avg_end_balance out for landlords or employers unless explicitly requested.
+3. Always include "period". Write one short, polite English sentence per picked fact using EXACTLY the figures in its wording. Do not compute new numbers.
+4. Never mention names, phone numbers, account numbers, transaction codes, or specific purchases.
+5. In "withheld", list 3 to 5 short items you deliberately left out (e.g. "loan repayments", "savings", "who you send money to").
 Return JSON.`;
   try {
     const res = await pickerModel.generateContent(prompt);
     const parsed = JSON.parse(res.response.text()) as Pick;
-    const known = new Set(facts.map((f) => f.id));
-    const claims = (parsed.claims ?? []).filter((c) => known.has(c.id));
-    if (!claims.length) return undefined;
-    return { value: { claims, withheld: (parsed.withheld ?? []).slice(0, 6).map(String) }, source: (res.response.inferenceSource as Source) ?? 'on_device' };
+    const minimized = minimizeSelection(parsed.claims ?? [], typical, request, facts, parsed.withheld ?? []);
+    if (!minimized.claims.length) return undefined;
+    return { value: minimized, source: (res.response.inferenceSource as Source) ?? 'on_device' };
   } catch (e) { why(e); return undefined; }
 }
 
 export type Lang = 'en' | 'sw';
 export interface CoverInput { requester: string; lang: Lang; claims: { label: string; text: string }[]; period: string; hash: string }
 
-/** The ONLY payload that may reach the cloud (and only if the user opted in). */
+/** What the cover note prompt sends (stays on-device by default; cloud sees only these redacted proof facts if opted in). */
 export function coverPayload(i: CoverInput) {
   return { requester: i.requester, language: i.lang === 'sw' ? 'Kiswahili' : 'English', period: i.period, facts: i.claims.map((c) => c.text), proofId: i.hash };
 }
