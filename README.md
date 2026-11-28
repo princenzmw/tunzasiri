@@ -1,77 +1,90 @@
 # TunzaSiri: share the proof, not your whole statement
 
-**Live:** https://tunzasiri.web.app | Synthetic demo: https://tunzasiri.web.app/?demo
+**Live:** https://tunzasiri.web.app · Synthetic demo: https://tunzasiri.web.app/?demo
 
-**TunzaSiri** ("keep the secret" in Swahili) turns an M-Pesa statement PDF or SMS confirmations into a minimal, cryptographically verifiable financial proof for a specific requester (landlord, lender/SACCO, employer, or custom recipient) without exposing the full statement.
+**TunzaSiri** ("keep the secret" in Swahili) turns an M-Pesa statement PDF or SMS confirmations into a minimal, verifiable financial proof for one requester (landlord, lender/SACCO, employer, or someone else) without handing over the full statement.
 
-In Kenya, renting a flat, applying to a SACCO, or confirming income often demands six months of raw M-Pesa PDFs. Those files list everyone you pay, clinic visits, church or mosque giving, betting activity, and family support. Kenya's Data Protection Act (2019) asks for minimal data collection; TunzaSiri gives individuals a client-side tool to enforce that standard.
+In Kenya, renting a flat, joining a SACCO or confirming income often means forwarding six months of raw M-Pesa PDFs: everyone you pay, clinic visits, church or mosque giving, betting and family support. Kenya's Data Protection Act (2019) asks for data minimisation; TunzaSiri gives individuals a tool to enforce it themselves.
+
+## Works on every device: three paths, one privacy rule
+
+| Path | Who gets it | What leaves the device |
+|---|---|---|
+| **Gemini Nano on-device** (Firebase AI Logic `PREFER_ON_DEVICE` / `ONLY_ON_DEVICE`) | Desktop Chrome on a capable computer | Nothing |
+| **Cloud assist** (Firebase AI Logic `ONLY_IN_CLOUD`, `gemini-3.5-flash-lite`) | Phones, other browsers, any computer without Nano | **Fact names and placeholder tokens only. Zero figures** |
+| **Built-in rules** (no AI) | Everyone, including offline | Nothing |
+
+The user picks **Auto** (default), **On-device only** or **Offline** in a segmented control. Auto uses Nano when it is already downloaded; otherwise it uses cloud assist immediately instead of silently starting a multi-GB model download. A **Download Nano** button starts the download explicitly, in the background, with a progress bar; proofs keep working while it runs.
+
+**The zero-figure design.** The fact picker sends the cloud the *names* of computed facts ("Average monthly income: average money received per month"), never their values. The cover-note prompt asks the model to write `{AVG_INCOME}`-style placeholders, and the device fills in the verified sentences after the reply arrives. The same prompts are used for Nano and the cloud, so even a `PREFER_ON_DEVICE` fallback can never leak a figure. The **Privacy ledger** shows every AI call: where it ran, latency, bytes sent, and the exact payload, with a live "0 figures sent" check. Free-text requests are scrubbed of phone numbers, emails and any 3+ digit number, and shown to the user for approval before their first cloud call.
+
+| Draft with fact ticks | Sealed, with QR and share |
+|---|---|
+| ![Draft proof](docs/1-draft.png) | ![Share](docs/2-share.png) |
+
+| Recipient: unchanged | Recipient: tampered | Phone |
+|---|---|---|
+| ![Valid](docs/3-recipient.png) | ![Tampered](docs/4-tampered.png) | ![Phone](docs/5-phone.png) |
 
 ## Architecture and data boundaries
 
 | Step | Where it runs | What it sees |
 |---|---|---|
-| Parse SMS, statement text, or statement PDF | Browser: deterministic parser and `pdf.js` | Raw data (any PDF password is kept in memory only for reading) |
-| Compute 12 candidate facts (income, rent paid, balances, repayments) | Browser: plain TypeScript | Parsed transactions |
-| Choose the minimum facts this requester needs and phrase them | **Gemini Nano on-device** (`ONLY_ON_DEVICE`, JSON `responseConstraint`). Opt-in fallback: `PREFER_ON_DEVICE` with cloud Gemini (`responseSchema`) | Computed summary facts (e.g. "KES 49,000 average income") and scrubbed request text. Never raw transactions, names, or phone numbers |
-| Verify figures, strip leaks, check balance chain | Browser: deterministic verifier + `minimizeSelection` guard | Parsed transactions and candidate identifiers |
-| Sealed proof card, PDF export, SHA-256 Proof ID | Browser: WebCrypto | The redacted proof object only |
-| English or Kiswahili cover note + figure/leak audit | Gemini Nano first; opt-in cloud Gemini if permitted; verified template otherwise | Only the facts already approved on the proof card |
+| Parse SMS, statement text or PDF (incl. password-protected) | Browser: deterministic parser + `pdf.js` | Raw data, in this tab only |
+| Compute 12 candidate facts | Browser: plain TypeScript | Parsed transactions |
+| Choose the minimum facts for this requester | Nano on-device, or cloud assist | **Fact names and meanings only**, plus the scrubbed request |
+| Verify figures, balance chain, identifier leaks | Browser: deterministic verifier | Parsed transactions |
+| Draft proof, user ticks facts, Proof ID recomputed live | Browser: WebCrypto SHA-256 | The proof object |
+| Seal: register the hash | Firestore (hash, requester type, claim count, date) | No figures, no names |
+| Share: QR code / link / WhatsApp / Web Share / PDF / file | Proof travels in the URL fragment `#v=…` (never sent to a server) | Compact, lossless proof (≈400 chars) |
+| Cover note (English / Kiswahili) | Nano or cloud assist writes words with placeholders; device fills figures | Fact names and placeholder tokens |
 
-Fallback order is always **Gemini Nano -> opt-in cloud -> deterministic rules**, with `response.inferenceSource` rendered on every result.
+**Recipient check.** Opening a `#v=` link (or scanning the QR) shows a full-screen card: the browser decodes the compact proof, recomputes its SHA-256 and compares it with the Proof ID inside the link (works offline), then checks the hash-only registry. A changed figure shows **Not valid**. A match shows **Unchanged since issued**, with the honest limit spelled out: it proves the summary was not altered after issue, not that the original statement was genuine.
 
-![TunzaSiri proof card and verification log](docs/2-proof.png)
-
-| Integrity warning catches a tampered SMS | Cover note and privacy ledger |
-|---|---|
-| ![Integrity check catches tampered SMS](docs/3-tamper.png) | ![Cover note and privacy ledger](docs/6-cover-note.png) |
-
-| Recipient verification | Mobile layout |
-|---|---|
-| ![Recipient verifies proof hash](docs/5-recipient-check.png) | ![Mobile layout](docs/4-mobile.png) |
+**Resilience.** AI calls time out after 8 s (cover note 12 s) and registry/config calls after 5 s, falling back silently to rules or the template. With no network, Auto skips the cloud entirely. The app is an installable **PWA** that loads and builds proofs fully offline (self-hosted fonts, cached PDF worker). On Android, the installed app appears in the **share sheet**, so a statement PDF can be shared straight from Files or WhatsApp.
 
 ## Why the AI cannot inflate figures or leak identities
-- **Code computes every number (`src/lib/proof.ts`):** Every claim traces back to specific transaction codes.
-- **AI chooses and phrases (`src/lib/ai.ts` -> `pickClaims` + `minimizeSelection`):** Selects only the requester's minimal facts (capped so smaller models do not over-share all 11 facts) and scrubs phone numbers, emails, and IDs from custom request text before any cloud call.
-- **Deterministic verifier audits every sentence (`src/lib/verify.ts` -> `checkSentence` & `checkCoverNote`):**
-  - **Verified:** All figures match computed facts within tolerance and no private identifier appears.
-  - **Corrected:** Any mismatched or invented figure is replaced by deterministic wording.
-  - **Leak removed:** Any leaked person/business name, `07...`/`01...`/`+254...` phone number, email, account number, or transaction code is blocked and replaced.
-- **Balance-chain check:** Validates `previous balance +/- amount - fee = new balance` across messages so an edited SMS flags an **Integrity Warning**.
-- **SHA-256 Proof ID and Firestore issue registry:** Canonical JSON produces a deterministic SHA-256 hash (`TS-...`). Recipients can paste JSON or load a `.json` file directly in the browser and verify against the hash-only Firestore registry.
+- **Code computes every number** (`src/lib/proof.ts`); each claim traces back to transaction codes.
+- **AI only chooses which facts** (`src/lib/ai.ts`: `pickClaims` + `minimizeSelection`); sentences come from deterministic wording, and any model-written reason containing a figure is dropped.
+- **Placeholders for the cover note** (`fillCover`); a note with invented figures or missing tokens is replaced by the verified template.
+- **Balance-chain check:** `previous ± amount − fee = new balance`; an edited amount marks the card **Integrity warning** and affected facts **Unconfirmed**. Rows are ordered by date, time, seconds and balance continuity, and newest-first statements are normalised, so honest statements never show false breaks.
+- **SHA-256 Proof ID** over canonical JSON; the compact QR/link codec is lossless, so the recipient recomputes the exact hash.
 
 ## Firebase products used
-- **Firebase AI Logic (`firebase/ai`):** `getAI` + `GoogleAIBackend`, `ONLY_ON_DEVICE` / `PREFER_ON_DEVICE` models with JSON schema constraints, `initializeDeviceModel` progress reporting, streaming cover notes (`generateContentStream`), and live `response.inferenceSource` reporting.
-- **Firebase App Check:** Enforced via reCAPTCHA Enterprise (`src/firebase.config.ts`). Dev debug tokens are kept out of git and production bundles.
-- **Remote Config:** Stores `cloud_model` (`gemini-3.5-flash-lite`), `prompt_version`, and `allow_cloud_default` (`remoteconfig.template.json`).
-- **Anonymous Auth & Cloud Firestore:** Hash-only issue registry enforcing `get` by 64-hex hash, no `list`, create-only, and strict field whitelists in `firestore.rules`.
-- **Firebase Hosting:** Single-page delivery (`firebase.json`).
+- **Firebase AI Logic** (`firebase/ai`): hybrid inference modes, `initializeDeviceModel` with progress, JSON `responseConstraint` (Nano) and `responseSchema` (cloud), streaming, `inferenceSource` reporting.
+- **App Check** with reCAPTCHA Enterprise. Debug tokens never ship in production builds.
+- **Remote Config:** `cloud_model`, `prompt_version`, `mode_default`.
+- **Anonymous Auth + Cloud Firestore:** hash-only registry; rules allow `get` by 64-hex hash, deny `list`, create-only with a strict field whitelist and date format.
+- **Firebase Hosting** with cache and privacy headers.
 
 ## Local development and tests
 ```bash
 npm install
-npm run dev     # open in Chrome with Gemini Nano enabled
-npm test        # 33 Vitest tests covering parsers, claims, minimization, redaction, hashing
-npm run build   # TypeScript check + production bundle
+npm run dev     # Chrome with Gemini Nano enabled for the on-device path
+npm test        # 50 Vitest tests: parsers, ordering, claims, zero-figure payloads, placeholders, routing, codec, tamper
+npm run build   # type check + production bundle + service worker
 ```
+Demo URL parameters (synthetic data): `/?demo`, `/?demo=lender&statement`, `/?demo=employer`, `/?demo&tamper`, `/?demo&seal`, `/?demo&note`, `/?nonano` (behave as a device without Nano), `/?mode=rules|device|auto`.
 
-Demo URL parameters (all synthetic data): `/?demo`, `/?demo=lender&statement`, `/?demo=employer`, `/?demo&tamper`, `/?nonano&demo&cloud`.
-
-Deploy:
-```bash
-npm run build && firebase deploy --only hosting,firestore
-```
+Deploy: `npm run build && firebase deploy --only hosting,firestore:rules`
 
 ## Project structure
-- `src/lib/parse.ts`: M-Pesa SMS and statement text parsers
-- `src/lib/pdf.ts`: Client-side PDF extractor (`pdf.js`) with local password prompt support
-- `src/lib/proof.ts`: Requester presets, 12 computed claims, kept-private counters
-- `src/lib/verify.ts`: Figure auditor, `07...`/`01...`/email/code leak detection, balance chain check, canonical JSON SHA-256 Proof ID
-- `src/lib/ai.ts`: Hybrid model setup, request PII scrubber (`pickPayload`), over-selection guard (`minimizeSelection`), prompts and templates
-- `src/lib/firebase.ts`: App Check, Remote Config, Anonymous Auth, Firestore proof lookup and registration
-- `src/main.ts` and `src/style.css`: Sealed financial attestation interface and print stylesheet
-- `test/`: 4 Vitest suites (33 tests)
+- `src/lib/parse.ts`: SMS and statement parsers, chronological ordering with balance-continuity tie-break
+- `src/lib/kinds.ts`: plumbing for Fuliza, Pochi la Biashara, M-Shwari and KCB M-Pesa rows (placeholders until real row labels are confirmed; no guessed formats)
+- `src/lib/pdf.ts`: client-side PDF text extraction with password support
+- `src/lib/proof.ts`: requester presets, 12 computed claims, kept-private counters
+- `src/lib/verify.ts`: figure and leak checks, balance chain, canonical SHA-256, compact QR/link codec
+- `src/lib/ai.ts`: hybrid routing, zero-figure payloads, placeholder cover notes, timeouts
+- `src/lib/firebase.ts`: App Check, Remote Config, Auth, Firestore registry with timeouts
+- `src/main.ts`, `src/ui/*`, `src/style.css`: interface, QR, icons, print stylesheet
+- `sw.template.js`, `vite.config.ts`, `public/manifest.webmanifest`: PWA, offline shell, share target
+
+## Limits, stated plainly
+- Gemini Nano in the browser needs desktop Chrome with enough disk and memory; phones use cloud assist or rules.
+- Cloud assist uses the Gemini Developer API free tier, where Google may review prompts. This is why prompts carry no personal data. Cloud assist is intended for users 18+ outside the EEA, UK and Switzerland.
+- The share target works on Android Chrome/Edge/Samsung Internet with the app installed; iOS users open the PDF from the page.
 
 ## Trademark notice
-M-PESA is a trademark of Safaricom PLC. TunzaSiri is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Safaricom PLC. "M-Pesa" is used only to describe the transaction format parsed in the browser. All demo data is synthetic.
+M-PESA is a trademark of Safaricom PLC. TunzaSiri is an independent open-source project, not affiliated with, endorsed by or sponsored by Safaricom PLC. All demo data is synthetic.
 
 Licensed under Apache-2.0.
