@@ -42,15 +42,20 @@ export function firebaseApp(): FirebaseApp | undefined {
 
 let gate: { ok: boolean; at: number } | undefined;
 let gateP: Promise<boolean> | undefined;
+export const CLOUD_GATE_MS = 5000;
 /**
  * Can the cloud be reached AND will it accept this browser? A blocked reCAPTCHA/Firebase host would otherwise leave the
- * first AI call hanging until the 8 s AI timeout. We learn that within 2.5 s, once (retried after 30 s), and the app then
- * goes straight to the built-in rules. Not applicable (true) when App Check isn't configured.
+ * first AI call hanging until the 8 s AI timeout. The check starts at page load, so by the time someone presses Build we
+ * already know; we give up after 5 s (retrying after 30 s), and a late success still flips it to ready. When it fails the
+ * app goes straight to the built-in rules. Not applicable (true) when App Check isn't configured.
  */
 export function cloudReady(): Promise<boolean> {
   if (!firebaseApp() || !appCheck) return Promise.resolve(true);
   if (gate && (gate.ok || Date.now() - gate.at < 30_000)) return Promise.resolve(gate.ok);
-  return (gateP ??= timeout(getToken(appCheck, false), 2500).then((r) => !(r as { error?: unknown }).error).catch(() => false).then((ok) => { gate = { ok, at: Date.now() }; gateP = undefined; return ok; }));
+  if (gateP) return gateP;
+  const tokenP = getToken(appCheck, false).then((r) => !(r as { error?: unknown }).error).catch(() => false);
+  tokenP.then((ok) => { if (ok) gate = { ok: true, at: Date.now() }; });
+  return (gateP = timeout(tokenP, CLOUD_GATE_MS).catch(() => false).then((ok) => { gate = { ok, at: Date.now() }; gateP = undefined; return ok; }));
 }
 
 /** Registry and config calls must never hang the UI (ad-blockers, firewalls, flaky data): 5 s cap. */
