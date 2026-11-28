@@ -41,6 +41,7 @@ export function firebaseApp(): FirebaseApp | undefined {
 
 /** Registry and config calls must never hang the UI (ad-blockers, firewalls, flaky data): 5 s cap. */
 export const REGISTRY_TIMEOUT_MS = 5000;
+export const LOOKUP_TIMEOUT_MS = 10000;
 function timeout<T>(p: Promise<T>, ms = REGISTRY_TIMEOUT_MS): Promise<T> {
   return new Promise<T>((res, rej) => { const t = setTimeout(() => rej(new Error('timeout')), ms); p.then((v) => { clearTimeout(t); res(v); }, (e) => { clearTimeout(t); rej(e); }); });
 }
@@ -103,12 +104,14 @@ async function registerInner(hash: string, r: Registered): Promise<RegisterResul
   }
 }
 export async function lookupProof(hash: string): Promise<(Registered & { createdAt?: { toDate(): Date } }) | null | undefined> {
-  return timeout(lookupInner(hash)).catch(() => undefined);
+  // The recipient's verdict is already on screen (offline hash check); the registry line fills in when it arrives,
+  // so a cold connection on mobile data gets a little longer before we say it's unreachable.
+  return timeout(lookupInner(hash), LOOKUP_TIMEOUT_MS).catch(() => undefined);
 }
 async function lookupInner(hash: string): Promise<(Registered & { createdAt?: { toDate(): Date } }) | null | undefined> {
   const a = firebaseApp();
   if (!a) return undefined;
-  const snap = await getDoc(doc(getFirestore(a), 'proofs', hash)).catch(() => undefined);
+  const snap = await getDoc(doc(getFirestore(a), 'proofs', hash)).catch((e) => { console.warn('[TunzaSiri registry lookup]', e?.code ?? e); return undefined; });
   if (!snap) return undefined;
   return snap.exists() ? (snap.data() as any) : null;
 }

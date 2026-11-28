@@ -686,8 +686,8 @@ function download(name: string, body: string, type: string) {
 // ============================================================================================================
 // Recipient
 // ============================================================================================================
-function verdictHtml(r: VerifyResult, rec: Awaited<ReturnType<typeof lookupProof>> | 'skip'): string {
-  const regLine = rec === 'skip' ? '' : rec ? `${icon('check')} Registered as issued on ${esc(rec.issued)}`
+function verdictHtml(r: VerifyResult, rec: Awaited<ReturnType<typeof lookupProof>> | 'skip' | 'pending'): string {
+  const regLine = rec === 'skip' ? '' : rec === 'pending' ? 'Checking the registry…' : rec ? `${icon('check')} Registered as issued on ${esc(rec.issued)}`
     : rec === null ? `${icon('alert')} Not found in the TunzaSiri registry` : `${icon('alert')} Not reachable right now. The fingerprint check above works offline`;
   if (!r.ok) {
     return `<div class="verdict bad"><span class="v-ic">${icon('x')}</span><div><b>Not valid</b><p>${esc(r.reason ?? 'This is not a valid TunzaSiri proof.')}</p></div></div>
@@ -711,7 +711,7 @@ async function showRecipient(code: string) {
   const r = d ? await verifyProof(d.proof, d.hash) : { ok: false, reason: 'This link is damaged or was edited, so it cannot be read.' } as VerifyResult;
   box.innerHTML = `<section class="card recipient" aria-labelledby="rTitle">
     <p class="eyebrow">TunzaSiri proof check</p><h1 id="rTitle" class="sr">Proof check</h1>
-    <div id="rBody">${verdictHtml(r, r.ok && configured ? undefined : 'skip')}</div>
+    <div id="rBody">${verdictHtml(r, r.ok && configured ? 'pending' : 'skip')}</div>
     <div class="row"><a class="btn" href="/">${icon('arrow')}<span>Make your own proof</span></a></div>
   </section>`;
   if (r.ok && configured) {
@@ -733,7 +733,7 @@ async function showIdOnly(h: string) {
 
 async function verifyPasted() {
   const r = await verifyExport($<HTMLTextAreaElement>('#vin').value);
-  $('#vout').innerHTML = verdictHtml(r, r.ok && configured ? undefined : 'skip');
+  $('#vout').innerHTML = verdictHtml(r, r.ok && configured ? 'pending' : 'skip');
   if (r.ok && configured) {
     const rec = await lookupProof(r.hash!);
     const line = document.querySelector('#vout #regLine');
