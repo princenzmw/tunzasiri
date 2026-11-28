@@ -7,9 +7,9 @@ import { SAMPLE, SAMPLE_STATEMENT } from './lib/sample';
 import { PRESETS, CLAIMS, computeAll, keptPrivate, rulesPick, months, type ClaimId, type RequesterId, type ClaimValue } from './lib/proof';
 import {
   checkSentence, markUnconfirmed, checkCoverNote, identifiers, balanceChain, commit, proofHash, shortHash,
-  verifyExport, verifyProof, decodeCompact, encodeCompact, proofLink, type Checked, type Proof, type VerifyResult,
+  verifyExport, verifyProof, decodeCompact, proofLink, type Checked, type Proof, type VerifyResult,
 } from './lib/verify';
-import { configured, loadFlags, registerProof, lookupProof, DEFAULTS, type Flags } from './lib/firebase';
+import { configured, loadFlags, cloudReady, registerProof, lookupProof, DEFAULTS, type Flags } from './lib/firebase';
 import {
   initModels, setSimulateNoNano, onDeviceStatus, downloadNano, pickClaims, pickPayload, scrubRequest, payloadHasNoFigures,
   coverNote, coverTemplate, coverPayload, lastAIError, type Source, type Mode, type Lang, type CoverInput, type PickInput,
@@ -71,9 +71,9 @@ const BADGE = {
 } as const;
 const PRESET_IC: Record<RequesterId, string> = { landlord: 'home', lender: 'bank', employer: 'briefcase', custom: 'sparkle' };
 const MODES: { id: Mode; label: string; sub: string; ic: string }[] = [
-  { id: 'auto', label: 'Auto', sub: 'Nano if ready, else cloud assist', ic: 'wand' },
-  { id: 'device', label: 'On-device only', sub: 'Gemini Nano or nothing', ic: 'chip' },
-  { id: 'rules', label: 'Offline', sub: 'No AI, built-in rules', ic: 'ruler' },
+  { id: 'auto', label: 'Auto Hybrid', sub: 'Nano if ready, else cloud (names only)', ic: 'wand' },
+  { id: 'device', label: 'On-Device Only', sub: 'Gemini Nano or built-in rules', ic: 'chip' },
+  { id: 'rules', label: 'Offline Rules', sub: 'No AI, zero network requests', ic: 'ruler' },
 ];
 
 // ============================================================================================================
@@ -109,6 +109,16 @@ function shell() {
       <div class="lane boundary"><span>${icon('shield')} privacy boundary: figures stop here</span></div>
       <div class="lane cloud"><span class="dot"></span><div><b>Cloud assist (optional)</b><small>Gets "Average monthly income", never "KES 49,000"</small></div></div>
     </figure>
+  </section>
+
+  <section class="card modebar" id="modebar" aria-labelledby="modeTitle">
+    <div class="modebar-head"><h2 id="modeTitle">AI assist</h2>
+      <button class="linkbtn" id="payloadLink" type="button">${icon('eye')}<span>See exact payload</span></button></div>
+    <div class="seg" role="radiogroup" aria-label="AI mode">
+      ${MODES.map((m) => `<button class="seg-btn" role="radio" aria-checked="false" data-mode="${m.id}">${icon(m.ic)}<span><b>${m.label}</b><small>${m.sub}</small></span></button>`).join('')}
+    </div>
+    <div class="nano" id="nanoBox"></div>
+    <p class="fine modenote">Cloud assist uses Google's Gemini API free tier, where people at Google may read prompts. That's why prompts hold fact names only: never amounts, names or phone numbers. For users 18+ outside the EEA, UK and Switzerland. You can switch any time; the choice is remembered on this device.</p>
   </section>
 
   <ol class="steps">
@@ -151,11 +161,7 @@ function shell() {
     </li>
 
     <li class="card step" id="s3">
-      <header><span class="num">3</span><div><h2>How should AI help?</h2><p class="hint">Every figure is computed and checked by code in all three modes.</p></div></header>
-      <div class="seg" role="radiogroup" aria-label="AI mode">
-        ${MODES.map((m) => `<button class="seg-btn" role="radio" aria-checked="false" data-mode="${m.id}">${icon(m.ic)}<span><b>${m.label}</b><small>${m.sub}</small></span></button>`).join('')}
-      </div>
-      <div class="nano" id="nanoBox"></div>
+      <header><span class="num">3</span><div><h2>Build &amp; check</h2><p class="hint">Every figure is computed and checked by code, in every AI mode.</p></div></header>
       <div class="build-row">
         <button class="btn primary big" id="build">${icon('shield')}<span>Build my proof privately</span></button>
         <p class="parsed" id="parsed" role="status" aria-live="polite"></p>
@@ -192,7 +198,7 @@ function shell() {
           <div class="inline"><label for="lang" class="sr">Language</label><select id="lang"><option value="en">English</option><option value="sw">Kiswahili</option></select>
           <button class="btn" id="cover">${icon('wand')}<span>Draft note</span></button></div>
         </div>
-        <p class="hint">AI writes the words with placeholders like <code>{AVG_INCOME}</code>; your device fills in the verified figures. The model never sees them.</p>
+        <p class="hint">AI writes only the polite words around three placeholders: <code>{PERIOD}</code>, <code>{CLAIMS_BULLETS}</code> and <code>{PROOF_ID}</code>. Your device fills in the verified facts, in English or Kiswahili. The model never sees them.</p>
         <div class="note-out" id="note" aria-live="polite" tabindex="0">Seal your proof, then draft a polite note to send with it.</div>
         <div class="row" id="noteSrc"></div>
       </div>
@@ -282,11 +288,11 @@ const route = () => {
 };
 
 function routeLabel(): { text: string; short: string; cls: string; ic: string } {
-  if (mode === 'rules') return { text: 'Offline · built-in rules', short: 'Offline', cls: 'neutral', ic: 'ruler' };
-  if (!configured) return { text: 'Offline demo · rules', short: 'Rules', cls: 'neutral', ic: 'ruler' };
-  if (nanoReady()) return { text: 'Gemini Nano ready', short: 'Nano ready', cls: 'ok', ic: 'chip' };
-  if (mode === 'device') return { text: 'Nano not ready · rules', short: 'Rules', cls: 'neutral', ic: 'ruler' };
-  return { text: 'Cloud assist · zero figures', short: '0 figures', cls: 'cloud', ic: 'cloud' };
+  if (mode === 'rules') return { text: 'Offline rules', short: 'Offline', cls: 'neutral', ic: 'ruler' };
+  if (!configured) return { text: 'Offline rules', short: 'Offline', cls: 'neutral', ic: 'ruler' };
+  if (nanoReady()) return { text: 'Private AI on this device', short: 'On-device', cls: 'ok', ic: 'chip' };
+  if (mode === 'device') return { text: 'Offline rules', short: 'Offline', cls: 'neutral', ic: 'ruler' };
+  return { text: 'Cloud assist (no figures)', short: '0 figures', cls: 'cloud', ic: 'cloud' };
 }
 
 function setStatus() {
@@ -303,7 +309,7 @@ function renderNano() {
   if (nanoReady()) {
     html = `<div class="nano-card ok">${icon('chip')}<div><b>Gemini Nano is ready on this device.</b><small>${mode === 'rules' ? 'Offline mode: AI is switched off.' : 'Fact picking and the cover note run privately on your device.'}</small></div></div>`;
   } else if (!simulatedNoNano && (nano === 'downloadable' || nano === 'downloading' || downloading)) {
-    html = `<div class="nano-card">${icon('chip')}<div><b>Gemini Nano can run on this device.</b><small>A one-time download in the background. You can build your proof right now; it switches to on-device when ready.</small>
+    html = `<div class="nano-card">${icon('chip')}<div><b>Gemini Nano can run on this device.</b><small>One-time download of several GB (cached once by Chrome), in the background. You can build your proof right now; it switches to on-device when ready.</small>
       <div class="progress" id="nanoProg" ${downloading ? '' : 'hidden'}><span style="width:0%"></span></div></div>
       <button class="btn" id="nanoDl" ${downloading ? 'disabled' : ''}>${icon('download')}<span>${downloading ? 'Downloading…' : 'Download Nano'}</span></button></div>`;
   } else if (nano === 'checking') {
@@ -314,7 +320,7 @@ function renderNano() {
       : mode === 'rules'
         ? 'Offline mode: no AI is used. Every figure is still verified.'
         : configured ? 'Cloud assist picks facts from their names only. Your figures stay here.' : 'Using built-in rules.';
-    html = `<div class="nano-card muted">${icon('chip')}<div><b>On-device AI isn't available in this browser${sim}.</b><small>${why} Gemini Nano needs desktop Chrome on a capable computer; phones and other browsers use the paths above.</small></div></div>`;
+    html = `<div class="nano-card muted">${icon('chip')}<div><b>On-device AI isn't available in this browser${sim}.</b><small>${why} Gemini Nano needs desktop Chrome on a capable computer; phones and other browsers use cloud assist or Offline Rules.</small></div></div>`;
   }
   box.innerHTML = html;
   const dl = document.querySelector<HTMLButtonElement>('#nanoDl');
@@ -335,23 +341,30 @@ function startNanoDownload() {
   });
 }
 
+let flagsPromise: Promise<Flags> | undefined;
+/** Firebase is only touched when an online feature is needed: Offline Rules never loads it (0 outbound requests). */
+function ensureFlags(): Promise<Flags> {
+  return (flagsPromise ??= loadFlags().then((f) => { flags = f; return f; }));
+}
+const online = () => configured && mode !== 'rules';
+
 function setMode(m: Mode) {
   mode = m; store.set('mode', m); setStatus();
+  if (m !== 'rules') { void ensureFlags(); if (!nanoReady()) void cloudReady(); }
 }
 
-async function firstRun(): Promise<void> {
-  if (store.get('consent') === '2') return;
-  const v = await dialog(`
-    <h2 id="dlgTitle">${icon('shield')} Before you start</h2>
-    <p>TunzaSiri reads your statement <b>only inside this browser tab</b>. Nothing raw is uploaded.</p>
-    <ul class="dlg-list">
-      <li>${icon('chip')}<span><b>Auto (recommended)</b> uses Gemini Nano on your device when available. Otherwise <b>cloud assist</b> helps choose facts by their <em>names</em>, like "Average monthly income". It never receives your amounts, names or phone numbers.</span></li>
-      <li>${icon('ruler')}<span><b>Offline</b> uses no AI at all. You can switch any time.</span></li>
-    </ul>
-    <p class="fine">Cloud assist uses Google's Gemini API free tier, where Google may review prompts. That's why prompts carry no personal data. For users 18+ outside the EEA, UK and Switzerland.</p>
-    <div class="dlg-actions"><button class="btn ghost" value="rules">Use offline mode</button><button class="btn primary" value="ok" autofocus>Continue with Auto</button></div>`);
-  store.set('consent', '2');
-  if (v === 'rules') setMode('rules');
+/** The exact text/JSON the current settings would send to cloud assist. Nothing in rules/device-only mode. */
+function showPayload() {
+  const facts = (all.length ? all : CLAIMS.map((c) => ({ id: c.id }))) as ClaimValue[];
+  const input: PickInput = { requester: preset().label, request: $<HTMLInputElement>('#req').value.trim(), facts, typical: preset().claims, sendRequest: requester === 'custom' };
+  const none = mode === 'rules' ? 'Offline Rules: nothing is sent anywhere. Zero network requests.'
+    : mode === 'device' ? 'On-Device Only: nothing leaves this device. If Gemini Nano is not ready, built-in rules are used.' : '';
+  const ci: CoverInput = { requester: preset().label.toLowerCase(), lang: $<HTMLSelectElement>('#lang').value as Lang, period: '', hash: '', claims: [] };
+  void dialog(`<h2 id="dlgTitle">${icon('eye')} Exact payload</h2>
+    ${none ? `<p>${esc(none)}</p>` : `<p>When cloud assist is used, this is <b>everything</b> it receives. Fact names and descriptions only: no KES figures, no values, no names.</p>
+    <p class="fine">Choosing facts</p><pre class="payload">${esc(JSON.stringify(pickPayload(input), null, 2))}</pre>
+    <p class="fine">Cover note (your device fills the placeholders afterwards)</p><pre class="payload">${esc(JSON.stringify(coverPayload(ci), null, 2))}</pre>`}
+    <div class="dlg-actions"><button class="btn primary" value="ok" autofocus>Close</button></div>`);
 }
 
 // ============================================================================================================
@@ -419,11 +432,11 @@ async function build() {
   reasons = new Map(); withheld = []; pickNote = '';
   let picked: ClaimId[] | undefined;
 
-  const r = route();
+  const r = mode === 'rules' ? undefined : route();
   if (r !== undefined && configured) {
-    const input: PickInput = { requester: preset().label, request: req, facts: all, hasRent: !!ctx.rentKES, hasLoan: !!ctx.loanKES, typical: preset().claims };
+    const input: PickInput = { requester: preset().label, request: req, facts: all, typical: preset().claims, sendRequest: requester === 'custom' };
     let allowRequest = true;
-    if (r === InferenceMode.ONLY_IN_CLOUD && scrubRequest(req) && !cloudRequestOk) allowRequest = await confirmRequest(input);
+    if (r === InferenceMode.ONLY_IN_CLOUD && input.sendRequest && scrubRequest(req) && !cloudRequestOk) allowRequest = await confirmRequest(input);
     if (!allowRequest) input.request = '';
     const res = await pickClaims(input);
     if (seq !== buildSeq) return;
@@ -527,7 +540,7 @@ function renderProof() {
       <span class="stamp ${warned ? 'bad' : sealed ? 'ok' : ''}">${warned ? 'Warning' : sealed ? 'Sealed' : 'Draft'}</span>
     </header>
     <ul class="facts">${rows}</ul>
-    ${extra.length && !sealed ? `<p class="callout warn">${icon('alert')} You're adding ${extra.length} fact${extra.length > 1 ? 's' : ''} a ${esc(preset().label.toLowerCase())} doesn't usually need. Share only what they asked for.</p>` : ''}
+    ${extra.length && !sealed ? `<p class="callout warn" role="status">${icon('alert')} <span><b>This includes more than a ${esc(preset().label.toLowerCase())} usually needs</b> (${extra.length} extra fact${extra.length > 1 ? 's' : ''}). Share only what they asked for.</span></p>` : ''}
     <p class="withheld"><b>Deliberately not shared:</b> ${withheld.map(esc).join(' · ')}</p>
     <p class="integ ${warned ? 'bad' : ''}">${warned ? `${icon('alert')} ${proof.integrity.chainBreaks} balance-chain break(s): an amount in the source doesn't add up. Figures from the affected months are marked Unconfirmed.` : `${icon('check')} Balance chain intact across ${proof.integrity.transactions} transactions. Every figure recomputed by code.`}</p>
     <footer class="proof-foot">
@@ -542,6 +555,7 @@ function renderProof() {
     const id = cb.dataset.claim as ClaimId;
     if (cb.checked) selected.add(id); else selected.delete(id);
     await refreshDraft();
+    renderKept();
     document.querySelector<HTMLInputElement>(`#proofCard input[data-claim="${id}"]`)?.focus();
   }));
   $('#sealBar').innerHTML = sealed
@@ -551,7 +565,7 @@ function renderProof() {
   if (s) s.onclick = () => busy(s, seal);
   const u = document.querySelector<HTMLButtonElement>('#unseal');
   if (u) u.onclick = () => { sealed = false; $('#shareCard').hidden = true; renderProof(); resetCover(); };
-  if (sealed) renderQr();
+  if (sealed) void renderQr();
 }
 
 async function seal() {
@@ -561,32 +575,60 @@ async function seal() {
   $('#shareCard').hidden = false;
   $('#cover').removeAttribute('disabled');
   $('#note').textContent = 'Draft a polite note to send with your proof.';
+  coverText = '';
+  await renderQr();
   $('#shareCard').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
-  $('#reg').textContent = configured ? 'Registering the Proof ID (hash only)…' : 'Offline: the proof still verifies from its link.';
-  if (!configured) return;
+  // The registry is a bonus, never a gate: it runs in the background and the proof is already usable.
+  const regEl = $('#reg');
+  if (!configured) { regEl.textContent = 'Offline: the proof still verifies from its link.'; return; }
+  if (mode === 'rules') { regEl.textContent = 'Offline Rules: nothing was sent. The proof still verifies from its link.'; return; }
+  regEl.textContent = 'Registering the Proof ID (hash only)…';
   const h = hash, p = proof;
-  const res = await registerProof(h, { requester, claims: p.claims.length, issued: p.issued });
-  if (h !== hash) return;
-  $('#reg').innerHTML = res.status === 'created' ? `${icon('check')} Registered: the recipient can see it was issued on ${esc(res.issued ?? p.issued)}. Only the hash is stored.`
-    : res.status === 'exists' ? `${icon('check')} Already registered since ${esc(res.issued ?? p.issued)}. Only the hash is stored.`
-      : `${icon('alert')} Registry unreachable right now. The link still verifies on its own.`;
+  void registerProof(h, { requester, claims: p.claims.length, issued: p.issued }).then((res) => {
+    if (h !== hash || !sealed) return;
+    $('#reg').innerHTML = res.status === 'created' ? `${icon('check')} Registered: the recipient can see it was issued on ${esc(res.issued ?? p.issued)}. Only the hash is stored.`
+      : res.status === 'exists' ? `${icon('check')} Already registered since ${esc(res.issued ?? p.issued)}. Only the hash is stored.`
+        : `${icon('alert')} Registry offline (local hash verified). The link still verifies on its own.`;
+  });
 }
 
-function link() { return proof ? proofLink(location.origin, proof, hash) : ''; }
+let share: { hash: string; url: string; compact: boolean } | undefined;
+let coverText = '';
+const QR_FALLBACK_CAPTION = 'Use Copy Link or the .json file to view all facts';
 
-function renderQr() {
+/** Encode once per Proof ID (async native compression). */
+async function ensureShare() {
+  if (!proof) return undefined;
+  if (share?.hash === hash) return share;
+  const full = await proofLink(location.origin, proof, hash);
+  const compact = full.length - location.origin.length - 4 <= QR_MAX_CODE;
+  share = { hash, url: full, compact };
+  return share;
+}
+const link = () => (share?.hash === hash ? share.url : '');
+
+async function renderQr() {
   if (!proof) return;
-  const code = encodeCompact(proof, hash);
-  const url = code.length <= QR_MAX_CODE ? link() : `${location.origin}/#id=${hash}`;
+  const h = hash;
+  const sh = await ensureShare();
+  if (!sh || h !== hash) return;
+  const url = sh.compact ? sh.url : `${location.origin}/#id=${hash}`;
   const svg = qrSvg(url, `QR code for Proof ID ${shortHash(hash)}`);
-  $('#qrWrap').innerHTML = `${svg}<small class="mono">${shortHash(hash)}</small>`;
-  $('#qrPrint').innerHTML = svg;
-  const text = `My verified financial summary (TunzaSiri ${shortHash(hash)}): ${link()}`;
-  $<HTMLAnchorElement>('#waLink').href = `https://wa.me/?text=${encodeURIComponent(text)}`;
+  const cap = sh.compact ? '' : `<small class="qr-cap">${QR_FALLBACK_CAPTION}</small>`;
+  $('#qrWrap').innerHTML = `${svg}<small class="mono">${shortHash(hash)}</small>${cap}`;
+  $('#qrPrint').innerHTML = `${svg}${cap}`;
+  updateShare();
   const ns = $<HTMLButtonElement>('#nativeShare');
-  const data = { title: 'TunzaSiri proof', text: `Verified financial summary · ${shortHash(hash)}`, url: link() };
+  const data = { title: 'TunzaSiri proof', text: `Verified financial summary · ${shortHash(hash)}`, url: sh.url };
   ns.hidden = !('share' in navigator && (!navigator.canShare || navigator.canShare(data)));
   ns.onclick = () => navigator.share(data).catch(() => {});
+}
+
+/** WhatsApp text: the cover note when one has been drafted (it already carries the Proof ID), plus the link. */
+function updateShare() {
+  if (!share || share.hash !== hash) return;
+  const text = coverText ? `${coverText}\n\n${share.url}` : `My verified financial summary (TunzaSiri ${shortHash(hash)}): ${share.url}`;
+  $<HTMLAnchorElement>('#waLink').href = `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
 
 // ============================================================================================================
@@ -622,7 +664,9 @@ function renderLog() {
 
 function renderKept() {
   const k = keptPrivate(txns);
+  const hiddenFacts = all.filter((c) => !selected.has(c.id)).length;
   $('#kept').innerHTML = ([
+    [hiddenFacts, 'computed facts not shared'],
     [k.counterparties, 'people & businesses'], [k.personalTransfers, 'personal transfers'], [k.health, 'health payments'],
     [k.religion, 'faith payments'], [k.betting, 'betting payments'], [k.transactions, 'transactions'],
   ] as [number, string][]).map(([n, l]) => `<div class="kpi"><b>${n}</b><span>${l}</span></div>`).join('');
@@ -632,6 +676,7 @@ function renderKept() {
 // Cover note
 // ============================================================================================================
 function resetCover() {
+  coverText = ''; updateShare();
   $('#note').textContent = sealed ? 'Draft a polite note to send with your proof.' : 'Seal your proof, then draft a polite note to send with it.';
   $('#noteSrc').innerHTML = '';
   if (!sealed) $('#cover').setAttribute('disabled', ''); else $('#cover').removeAttribute('disabled');
@@ -639,9 +684,12 @@ function resetCover() {
 
 function coverInput(): CoverInput | undefined {
   if (!proof) return undefined;
-  const period = checked.find((c) => c.claim.id === 'period')?.claim.display.replace(/\s*\(.*$/, '').replace(/,.*$/, '') ?? '';
-  return { requester: preset().label.toLowerCase(), lang: $<HTMLSelectElement>('#lang').value as Lang, period, hash: shortHash(hash),
-    claims: checked.filter((c) => c.claim.id !== 'period').map((c) => ({ id: c.claim.id, label: c.claim.label, text: c.final })) };
+  const lang = $<HTMLSelectElement>('#lang').value as Lang;
+  const pc = checked.find((c) => c.claim.id === 'period')?.claim;
+  const period = ((lang === 'sw' ? pc?.displaySw : pc?.display) ?? '').replace(/\s*\(.*$/, '').replace(/,.*$/, '');
+  return { requester: preset().label.toLowerCase(), lang, period, hash: shortHash(hash),
+    claims: checked.filter((c) => c.claim.id !== 'period').map((c) => ({ id: c.claim.id, label: c.claim.label, text: c.final,
+      textSw: c.badge === 'unconfirmed' ? `${c.claim.displaySw} (haijathibitishwa)` : c.claim.displaySw })) };
 }
 
 async function cover() {
@@ -651,7 +699,7 @@ async function cover() {
   out.textContent = '';
   out.classList.add('streaming');
   let src: Source = 'rules';
-  const r = route();
+  const r = mode === 'rules' ? undefined : route();
   if (r !== undefined && configured) {
     const res = await coverNote(i, (t) => (out.textContent = t));
     if (res) {
@@ -667,6 +715,8 @@ async function cover() {
   if (check.leaks.length || check.stray.length) { out.textContent = coverTemplate(i); src = 'rules'; fig = '<span class="badge warn">Replaced with verified template</span>'; }
   $('#noteSrc').innerHTML = `<span class="pill ${SRC[src].cls}">${icon(SRC[src].ic)}${SRC[src].short}</span>${fig}<button class="btn ghost sm" id="copyNote">${icon('copy')}<span>Copy note</span></button>`;
   $('#copyNote').onclick = () => copy(out.textContent ?? '', 'Note copied.');
+  coverText = out.textContent ?? '';
+  updateShare();
 }
 
 // ============================================================================================================
@@ -688,7 +738,7 @@ function download(name: string, body: string, type: string) {
 // ============================================================================================================
 function verdictHtml(r: VerifyResult, rec: Awaited<ReturnType<typeof lookupProof>> | 'skip' | 'pending'): string {
   const regLine = rec === 'skip' ? '' : rec === 'pending' ? 'Checking the registry…' : rec ? `${icon('check')} Registered as issued on ${esc(rec.issued)}`
-    : rec === null ? `${icon('alert')} Not found in the TunzaSiri registry` : `${icon('alert')} Not reachable right now. The fingerprint check above works offline`;
+    : rec === null ? `${icon('alert')} Not found in the TunzaSiri registry` : `${icon('alert')} Registry offline (local hash verified)`;
   if (!r.ok) {
     return `<div class="verdict bad"><span class="v-ic">${icon('x')}</span><div><b>Not valid</b><p>${esc(r.reason ?? 'This is not a valid TunzaSiri proof.')}</p></div></div>
       ${r.proof ? `<p class="hint">Do not rely on any figure in this proof. Ask the sender for a fresh link.</p>` : ''}`;
@@ -699,7 +749,7 @@ function verdictHtml(r: VerifyResult, rec: Awaited<ReturnType<typeof lookupProof
     <dl class="r-meta"><div><dt>Prepared for</dt><dd>${esc(p.requester.label)}</dd></div><div><dt>Issued</dt><dd>${esc(p.issued)}</dd></div>
       <div><dt>Balance chain</dt><dd>${p.integrity.chainBreaks ? `<span class="badge bad">${p.integrity.chainBreaks} break(s)</span>` : `Intact · ${p.integrity.transactions} transactions`}</dd></div>
       <div><dt>Registry</dt><dd id="regLine">${regLine || '…'}</dd></div></dl>
-    <p class="fine honest">This confirms the summary hasn't been altered since it was issued. It doesn't prove the original statement was genuine; ask for the PDF to be checked in person if the stakes are high.</p>`;
+    <p class="fine honest">This confirms the card was not edited after TunzaSiri issued it, not that Safaricom certified the underlying SMS.</p>`;
 }
 
 async function showRecipient(code: string) {
@@ -707,37 +757,37 @@ async function showRecipient(code: string) {
   const box = $('#recipient');
   box.hidden = false;
   box.innerHTML = `<section class="card recipient"><div class="verdict pending"><span class="v-ic spin"></span><div><b>Checking proof…</b></div></div></section>`;
-  const d = decodeCompact(code);
+  const d = await decodeCompact(code);
   const r = d ? await verifyProof(d.proof, d.hash) : { ok: false, reason: 'This link is damaged or was edited, so it cannot be read.' } as VerifyResult;
   box.innerHTML = `<section class="card recipient" aria-labelledby="rTitle">
     <p class="eyebrow">TunzaSiri proof check</p><h1 id="rTitle" class="sr">Proof check</h1>
-    <div id="rBody">${verdictHtml(r, r.ok && configured ? 'pending' : 'skip')}</div>
-    <div class="row"><a class="btn" href="/">${icon('arrow')}<span>Make your own proof</span></a></div>
+    <div id="rBody">${verdictHtml(r, r.ok && online() ? 'pending' : 'skip')}</div>
+    <div class="row"><a class="btn" href="/">${icon('arrow')}<span>Build your own proof</span></a></div>
   </section>`;
-  if (r.ok && configured) {
+  if (r.ok && online()) {
     const rec = await lookupProof(r.hash!);
     const line = document.querySelector('#regLine');
-    if (line) line.innerHTML = rec ? `${icon('check')} Registered as issued on ${esc(rec.issued)}` : rec === null ? `${icon('alert')} Not found in the TunzaSiri registry` : `${icon('alert')} Not reachable right now. The fingerprint check above works offline`;
+    if (line) line.innerHTML = rec ? `${icon('check')} Registered as issued on ${esc(rec.issued)}` : rec === null ? `${icon('alert')} Not found in the TunzaSiri registry` : `${icon('alert')} Registry offline (local hash verified)`;
   }
 }
 
 async function showIdOnly(h: string) {
   $('#builder').hidden = true;
   const box = $('#recipient'); box.hidden = false;
-  const rec = /^[0-9a-f]{64}$/.test(h) && configured ? await lookupProof(h) : undefined;
+  const rec = /^[0-9a-f]{64}$/.test(h) && online() ? await lookupProof(h) : undefined;
   box.innerHTML = `<section class="card recipient"><p class="eyebrow">TunzaSiri proof check</p>
     <div class="verdict ${rec ? 'ok' : 'pending'}"><span class="v-ic">${icon(rec ? 'check' : 'alert')}</span><div><b>${rec ? `Proof ID ${shortHash(h)} was issued on ${esc(rec.issued)}` : 'Proof ID not confirmed'}</b>
     <p>This code carries only the ID. To check the figures, ask the sender for the proof link or file.</p></div></div>
-    <div class="row"><a class="btn" href="/">${icon('arrow')}<span>Make your own proof</span></a></div></section>`;
+    <div class="row"><a class="btn" href="/">${icon('arrow')}<span>Build your own proof</span></a></div></section>`;
 }
 
 async function verifyPasted() {
   const r = await verifyExport($<HTMLTextAreaElement>('#vin').value);
-  $('#vout').innerHTML = verdictHtml(r, r.ok && configured ? 'pending' : 'skip');
-  if (r.ok && configured) {
+  $('#vout').innerHTML = verdictHtml(r, r.ok && online() ? 'pending' : 'skip');
+  if (r.ok && online()) {
     const rec = await lookupProof(r.hash!);
     const line = document.querySelector('#vout #regLine');
-    if (line) line.innerHTML = rec ? `${icon('check')} Registered as issued on ${esc(rec.issued)}` : rec === null ? `${icon('alert')} Not found in the TunzaSiri registry` : `${icon('alert')} Registry not reachable`;
+    if (line) line.innerHTML = rec ? `${icon('check')} Registered as issued on ${esc(rec.issued)}` : rec === null ? `${icon('alert')} Not found in the TunzaSiri registry` : `${icon('alert')} Registry offline (local hash verified)`;
   }
 }
 
@@ -759,6 +809,7 @@ function wire() {
   $('#theme').onclick = () => setTheme();
   $$('.preset').forEach((b) => (b.onclick = () => setRequester(b.dataset.id as RequesterId)));
   $('.presets').addEventListener('keydown', (e) => radioKeys(e as KeyboardEvent, '.preset', (b) => setRequester(b.dataset.id as RequesterId)));
+  $('#payloadLink').onclick = showPayload;
   $$('.seg-btn').forEach((b) => (b.onclick = () => setMode(b.dataset.mode as Mode)));
   $('.seg').addEventListener('keydown', (e) => radioKeys(e as KeyboardEvent, '.seg-btn', (b) => setMode(b.dataset.mode as Mode)));
   $('#demo').onclick = () => loadText(SAMPLE, 'Demo SMS (synthetic)');
@@ -832,16 +883,21 @@ async function openShared() {
   if (simulatedNoNano) setSimulateNoNano(true);
   setStatus();
   if (recipientView) { if (!store.get('mode')) mode = 'auto'; }
-  const [f, n] = await Promise.all([loadFlags(), simulatedNoNano ? Promise.resolve('unavailable') : onDeviceStatus()]);
-  flags = f; nano = n;
-  if (!store.get('mode') && ['auto', 'device', 'rules'].includes(flags.mode_default)) mode = flags.mode_default as Mode;
   if (q0.get('mode') && ['auto', 'device', 'rules'].includes(q0.get('mode')!)) mode = q0.get('mode') as Mode;
+  const explicit = !!store.get('mode') || !!q0.get('mode');
+  // Offline Rules never touches Firebase at all (0 outbound requests). Otherwise load Remote Config in the background.
+  const flagsDone = mode === 'rules' && explicit ? Promise.resolve(flags) : ensureFlags();
+  nano = simulatedNoNano ? 'unavailable' : await onDeviceStatus();
   setStatus();
+  // Learn in the background whether the cloud is reachable, so Build never waits on a blocked network.
+  if (online() && !nanoReady()) void cloudReady();
+  void flagsDone.then((f) => {
+    if (!explicit && ['auto', 'device', 'rules'].includes(f.mode_default)) { mode = f.mode_default as Mode; setStatus(); }
+  });
   if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register('/sw.js').catch(() => {});
   if (recipientView) return;
   if (q0.has('shared')) await openShared();
   if (q0.has('demo')) {
-    store.set('consent', '2');
     const who = (q0.get('demo') || 'landlord') as RequesterId;
     setRequester(PRESETS.some((p) => p.id === who) ? who : 'landlord');
     $<HTMLInputElement>('#rent').value = '18000'; $<HTMLInputElement>('#loan').value = '50000';
@@ -852,5 +908,4 @@ async function openShared() {
     if (q0.has('note')) await busy($<HTMLButtonElement>('#cover'), cover);
     return;
   }
-  await firstRun();
 })();
