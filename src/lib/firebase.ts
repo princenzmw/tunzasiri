@@ -42,6 +42,9 @@ export function firebaseApp(): FirebaseApp | undefined {
 
 let gate: { ok: boolean; at: number } | undefined;
 let gateP: Promise<boolean> | undefined;
+let gateWhy: 'rejected' | 'unreachable' = 'unreachable';
+/** Why the cloud gate failed: App Check turned this browser away, or the cloud could not be reached at all. */
+export const cloudWhy = () => gateWhy;
 export const CLOUD_GATE_MS = 5000;
 /**
  * Can the cloud be reached AND will it accept this browser? A blocked reCAPTCHA/Firebase host would otherwise leave the
@@ -53,9 +56,9 @@ export function cloudReady(): Promise<boolean> {
   if (!firebaseApp() || !appCheck) return Promise.resolve(true);
   if (gate && (gate.ok || Date.now() - gate.at < 30_000)) return Promise.resolve(gate.ok);
   if (gateP) return gateP;
-  const tokenP = getToken(appCheck, false).then((r) => !(r as { error?: unknown }).error).catch(() => false);
+  const tokenP = getToken(appCheck, false).then((r) => { const bad = !!(r as { error?: unknown }).error; if (bad) gateWhy = 'rejected'; return !bad; }).catch(() => { gateWhy = 'rejected'; return false; });
   tokenP.then((ok) => { if (ok) gate = { ok: true, at: Date.now() }; });
-  return (gateP = timeout(tokenP, CLOUD_GATE_MS).catch(() => false).then((ok) => { gate = { ok, at: Date.now() }; gateP = undefined; return ok; }));
+  return (gateP = timeout(tokenP, CLOUD_GATE_MS).catch(() => { gateWhy = 'unreachable'; return false; }).then((ok) => { gate = { ok, at: Date.now() }; gateP = undefined; return ok; }));
 }
 
 /** Registry and config calls must never hang the UI (ad-blockers, firewalls, flaky data): 5 s cap. */

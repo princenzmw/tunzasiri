@@ -1,5 +1,5 @@
 import { getAI, getGenerativeModel, GoogleAIBackend, InferenceMode, Schema, type GenerativeModel } from 'firebase/ai';
-import { firebaseApp, cloudReady, type Flags } from './firebase';
+import { firebaseApp, cloudReady, cloudWhy, type Flags } from './firebase';
 import { CLAIMS, rulesPick, type ClaimId, type ClaimValue } from './proof';
 import { extractNumbers } from './verify';
 
@@ -232,7 +232,7 @@ export async function pickClaims(i: PickInput): Promise<AIResult<Pick> | undefin
   const prompt = pickPrompt(payload);
   const t0 = performance.now();
   try {
-    if (routedMode === InferenceMode.ONLY_IN_CLOUD && !(await cloudReady())) throw new Error('cloud unreachable');
+    if (routedMode === InferenceMode.ONLY_IN_CLOUD && !(await cloudReady())) throw new Error(cloudWhy() === 'rejected' ? 'App Check rejected this browser (403)' : 'cloud unreachable');
     const res = await withTimeout(pickerModel.generateContent(prompt), AI_TIMEOUT_MS);
     const parsed = JSON.parse(res.response.text()) as { claims?: { id: ClaimId; reason?: string }[]; withheld?: string[] };
     const raw = (parsed.claims ?? []).map((c) => ({ id: c.id, sentence: '', reason: cleanText(c.reason ?? '') }));
@@ -289,7 +289,7 @@ export async function coverNote(i: CoverInput, onText: (filled: string) => void)
   const t0 = performance.now();
   let raw = '';
   try {
-    if (routedMode === InferenceMode.ONLY_IN_CLOUD && !(await cloudReady())) throw new Error('cloud unreachable');
+    if (routedMode === InferenceMode.ONLY_IN_CLOUD && !(await cloudReady())) throw new Error(cloudWhy() === 'rejected' ? 'App Check rejected this browser (403)' : 'cloud unreachable');
     await withTimeout((async () => {
       const res = await withTimeout(coverModel!.generateContentStream(prompt), AI_TIMEOUT_MS);
       const it = res.stream[Symbol.asyncIterator]();
