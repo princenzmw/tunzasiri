@@ -151,14 +151,14 @@ export function compute(id: ClaimId, ctx: Ctx): ClaimValue | undefined {
       return { ...base, value: v, unit: 'KES', also: [], rows: bs.map((t) => t.code), display: `Balance never fell below about ${kes(v)}` };
     }
     case 'loan_repayments': {
-      const r = perMonth(txns, ms, (t) => t.direction === 'out' && (LOAN.test(t.party) || LOAN.test(t.account ?? '')));
+      const r = perMonth(txns, ms, (t) => t.direction === 'out' && (t.tag === 'loan_repayment' || LOAN.test(t.party) || LOAN.test(t.account ?? '')));
       const k = r.totals.filter((x) => x > 0).length;
       if (!k) return undefined;
       const total = roundTo(r.totals.reduce((a, b) => a + b, 0), 100);
       return { ...base, value: k, unit: 'months', also: [n, total], rounding: 1, rows: r.rows, display: `Loan repayments made in ${k} of ${n} months (${kes(total)} in total)` };
     }
     case 'savings': {
-      const r = perMonth(txns, ms, (t) => t.direction === 'out' && !LOAN.test(t.party) && !TRANSPORT.test(t.party) && (SAVE.test(t.party) || SAVE.test(t.account ?? '')));
+      const r = perMonth(txns, ms, (t) => t.direction === 'out' && (t.tag === 'savings' || (!LOAN.test(t.party) && !TRANSPORT.test(t.party) && (SAVE.test(t.party) || SAVE.test(t.account ?? '')))));
       if (!r.rows.length) return undefined;
       const v = roundTo(avg(r.totals), 100);
       return { ...base, value: v, unit: 'KES', also: [n, r.totals.filter((x) => x > 0).length], rows: r.rows, display: `About ${kes(v)} saved per month (SACCO / savings)` };

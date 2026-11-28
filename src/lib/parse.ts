@@ -1,3 +1,4 @@
+import { tagExtra, type Role } from './kinds';
 // Deterministic parsers for M-Pesa confirmation SMS and M-Pesa statement text.
 // Runs 100% in the browser; no AI, no network. The verifier trusts ONLY these rows.
 export type Kind = 'received' | 'sent' | 'paybill' | 'till' | 'withdraw' | 'deposit' | 'airtime' | 'reversal' | 'other';
@@ -17,6 +18,7 @@ export interface Txn {
   source?: 'sms' | 'statement';
   sec?: number;          // seconds, when the source has them (statement rows)
   idx?: number;          // position in chronological input order, used as a stable tie-break
+  tag?: Role;            // role from a confirmed extra product row (see kinds.ts)
 }
 
 const money = (s: string | undefined): number =>
@@ -103,6 +105,7 @@ const stamp = (t: Txn) => `${t.date ?? ''}${t.time ?? ''}:${String(t.sec ?? 0).p
  *    balance follows from the previous balance. Order only changes when it makes the chain consistent.
  */
 export function sortTxns(a: Txn[]): Txn[] {
+  for (const t of a) if (!t.tag) t.tag = tagExtra(t.raw, t.source)?.role;
   a.forEach((t, i) => { if (t.idx == null) t.idx = i; });
   a.sort((x, y) => stamp(x).localeCompare(stamp(y)) || (x.idx! - y.idx!));
   const out: Txn[] = [];
