@@ -20,6 +20,9 @@ export interface AIResult<T> { value: T; source: Source; ms: number; bytes: numb
 export const AI_TIMEOUT_MS = 8000;
 export const COVER_TIMEOUT_MS = 12000;
 export const STREAM_STALL_MS = 5000;
+/** Build never waits longer than this for the cloud to finish its background check; it uses rules this time instead. */
+export const CLOUD_WAIT_BUILD_MS = 2000;
+const cloudError = () => new Error(cloudWhy() === 'rejected' ? 'App Check rejected this browser (403)' : cloudWhy() === 'connecting' ? 'cloud still connecting' : 'cloud unreachable');
 
 /** Last AI failure, so the UI can explain a fallback calmly instead of failing silently. */
 export let lastAIError = '';
@@ -27,6 +30,7 @@ export let lastAIError = '';
 export function describeAIError(e: unknown): string {
   const m = String((e as any)?.message ?? e) + ' ' + String((e as any)?.customErrorData?.status ?? '');
   return /timeout|stalled/i.test(m) ? 'the AI took too long'
+    : /still connecting/i.test(m) ? 'the cloud was still connecting'
     : /unreachable/i.test(m) ? 'the cloud is not reachable'
     : /\b429\b|quota|exhaust|too many requests|rate/i.test(m) ? 'the free AI quota is busy'
     : /app ?check|attestation|\b401\b|\b403\b/i.test(m) ? 'the cloud could not verify this browser'
@@ -82,8 +86,9 @@ export function routeFor(mode: Mode, nano: string, noNano = false): InferenceMod
 export function initModels(flags: Flags, mode: Mode, nano: string): InferenceMode | undefined {
   pickerModel = coverModel = undefined;
   routedMode = routeFor(mode, nano, simulateNoNano);
+  if (routedMode === undefined) return routedMode; // rules: never even initialise Firebase
   const app = firebaseApp();
-  if (!app || routedMode === undefined) return routedMode;
+  if (!app) return routedMode;
   const ai = getAI(app, { backend: new GoogleAIBackend() });
   pickerModel = getGenerativeModel(ai, {
     mode: routedMode,
@@ -232,7 +237,7 @@ export async function pickClaims(i: PickInput): Promise<AIResult<Pick> | undefin
   const prompt = pickPrompt(payload);
   const t0 = performance.now();
   try {
-    if (routedMode === InferenceMode.ONLY_IN_CLOUD && !(await cloudReady())) throw new Error(cloudWhy() === 'rejected' ? 'App Check rejected this browser (403)' : 'cloud unreachable');
+    if (routedMode === InferenceMode.ONLY_IN_CLOUD && !(await cloudReady(CLOUD_WAIT_BUILD_MS))) throw cloudError();
     const res = await withTimeout(pickerModel.generateContent(prompt), AI_TIMEOUT_MS);
     const parsed = JSON.parse(res.response.text()) as { claims?: { id: ClaimId; reason?: string }[]; withheld?: string[] };
     const raw = (parsed.claims ?? []).map((c) => ({ id: c.id, sentence: '', reason: cleanText(c.reason ?? '') }));
@@ -289,7 +294,7 @@ export async function coverNote(i: CoverInput, onText: (filled: string) => void)
   const t0 = performance.now();
   let raw = '';
   try {
-    if (routedMode === InferenceMode.ONLY_IN_CLOUD && !(await cloudReady())) throw new Error(cloudWhy() === 'rejected' ? 'App Check rejected this browser (403)' : 'cloud unreachable');
+    if (routedMode === InferenceMode.ONLY_IN_CLOUD && !(await cloudReady())) throw cloudError();
     await withTimeout((async () => {
       const res = await withTimeout(coverModel!.generateContentStream(prompt), AI_TIMEOUT_MS);
       const it = res.stream[Symbol.asyncIterator]();

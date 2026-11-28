@@ -347,10 +347,12 @@ function ensureFlags(): Promise<Flags> {
   return (flagsPromise ??= loadFlags().then((f) => { flags = f; return f; }));
 }
 const online = () => configured && mode !== 'rules';
+/** Only Auto Hybrid ever talks to the cloud for AI; Offline Rules and On-Device Only load no cloud config at all. */
+const cloudAI = () => configured && mode === 'auto';
 
 function setMode(m: Mode) {
   mode = m; store.set('mode', m); setStatus();
-  if (m !== 'rules') { void ensureFlags(); if (!nanoReady()) void cloudReady(); }
+  if (m === 'auto') { void ensureFlags(); if (!nanoReady()) void cloudReady(); }
 }
 
 /** The exact text/JSON the current settings would send to cloud assist. Nothing in rules/device-only mode. */
@@ -886,11 +888,11 @@ async function openShared() {
   if (q0.get('mode') && ['auto', 'device', 'rules'].includes(q0.get('mode')!)) mode = q0.get('mode') as Mode;
   const explicit = !!store.get('mode') || !!q0.get('mode');
   // Offline Rules never touches Firebase at all (0 outbound requests). Otherwise load Remote Config in the background.
-  const flagsDone = mode === 'rules' && explicit ? Promise.resolve(flags) : ensureFlags();
+  const flagsDone = explicit && mode !== 'auto' ? Promise.resolve(flags) : ensureFlags();
   nano = simulatedNoNano ? 'unavailable' : await onDeviceStatus();
   setStatus();
   // Learn in the background whether the cloud is reachable, so Build never waits on a blocked network.
-  if (online() && !nanoReady()) void cloudReady();
+  if (cloudAI() && !nanoReady()) void cloudReady();
   void flagsDone.then((f) => {
     if (!explicit && ['auto', 'device', 'rules'].includes(f.mode_default)) { mode = f.mode_default as Mode; setStatus(); }
   });

@@ -42,7 +42,7 @@ export function firebaseApp(): FirebaseApp | undefined {
 
 let gate: { ok: boolean; at: number } | undefined;
 let gateP: Promise<boolean> | undefined;
-let gateWhy: 'rejected' | 'unreachable' = 'unreachable';
+let gateWhy: 'rejected' | 'unreachable' | 'connecting' = 'unreachable';
 /** Why the cloud gate failed: App Check turned this browser away, or the cloud could not be reached at all. */
 export const cloudWhy = () => gateWhy;
 export const CLOUD_GATE_MS = 5000;
@@ -52,7 +52,13 @@ export const CLOUD_GATE_MS = 5000;
  * already know; we give up after 5 s (retrying after 30 s), and a late success still flips it to ready. When it fails the
  * app goes straight to the built-in rules. Not applicable (true) when App Check isn't configured.
  */
-export function cloudReady(): Promise<boolean> {
+export function cloudReady(maxWaitMs?: number): Promise<boolean> {
+  const full = cloudGate();
+  if (!maxWaitMs) return full;
+  // Callers that must stay snappy (Build) stop waiting after maxWaitMs and use rules this time; the check keeps running.
+  return Promise.race([full, new Promise<boolean>((res) => setTimeout(() => { gateWhy = 'connecting'; res(false); }, maxWaitMs))]);
+}
+function cloudGate(): Promise<boolean> {
   if (!firebaseApp() || !appCheck) return Promise.resolve(true);
   if (gate && (gate.ok || Date.now() - gate.at < 30_000)) return Promise.resolve(gate.ok);
   if (gateP) return gateP;

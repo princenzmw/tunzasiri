@@ -129,6 +129,7 @@ describe('errors and timeouts', () => {
     expect(describeAIError({ message: 'RESOURCE_EXHAUSTED: quota exceeded' })).toBe('the free AI quota is busy');
     expect(describeAIError(new Error('timeout'))).toBe('the AI took too long');
     expect(describeAIError(new Error('cloud unreachable'))).toBe('the cloud is not reachable');
+    expect(describeAIError(new Error('cloud still connecting'))).toBe('the cloud was still connecting');
     expect(describeAIError(new Error('stalled: no data for 5 s'))).toBe('the AI took too long');
     expect(describeAIError(new Error('App Check token rejected 403'))).toBe('the cloud could not verify this browser');
   });
