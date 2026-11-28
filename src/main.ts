@@ -802,6 +802,21 @@ function radioKeys(e: KeyboardEvent, sel: string, act: (b: HTMLElement) => void)
 }
 function debounce(fn: () => void, ms: number) { let t: number | undefined; return () => { clearTimeout(t); t = window.setTimeout(fn, ms); }; }
 
+/** A PDF shared to the installed app from the Android share sheet (see sw.js). Read once, then deleted. */
+async function openShared() {
+  history.replaceState(null, '', '/');
+  try {
+    const inbox = await caches.open('tunzasiri-share-inbox');
+    const r = await inbox.match('/shared-statement');
+    if (!r) return;
+    const name = decodeURIComponent(r.headers.get('X-Name') || 'statement.pdf');
+    const file = new File([await r.blob()], name, { type: 'application/pdf' });
+    await inbox.delete('/shared-statement');
+    await readPdf(file);
+    toast('Statement received from the share sheet. It stays on this device.');
+  } catch { /* nothing shared */ }
+}
+
 // ============================================================================================================
 // Boot
 // ============================================================================================================
@@ -821,6 +836,7 @@ function debounce(fn: () => void, ms: number) { let t: number | undefined; retur
   setStatus();
   if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register('/sw.js').catch(() => {});
   if (recipientView) return;
+  if (q0.has('shared')) await openShared();
   if (q0.has('demo')) {
     store.set('consent', '2');
     const who = (q0.get('demo') || 'landlord') as RequesterId;
