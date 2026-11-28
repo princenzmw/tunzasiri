@@ -1,6 +1,6 @@
 # Devpost submission: TunzaSiri
 
-> Prince: review the three ✏️ lines below before pasting on Devpost.
+> Prince: review the ✏️ lines below before pasting on Devpost (there are four: Inspiration, the SokoMind line, the Nano-verification claim, and the AI-assistance disclosure).
 
 **Project name:** TunzaSiri
 **Tagline:** Share a verified M-Pesa proof, not your whole statement. On every device, with zero figures sent to the cloud
@@ -23,7 +23,7 @@ Kenya's Data Protection Act (2019) states that personal data collection should s
 4. **You stay in control:** a draft card with tick boxes; every tick recomputes the Proof ID live. Facts a requester doesn't usually need come with a gentle warning.
 5. **Seal and share in one scan:** sealing registers only the hash. A QR code and link carry a compact, lossless copy of the proof in the URL fragment (`#v=…`, never sent to any server). Share by WhatsApp, the native share sheet, copy link, PDF, or proof file.
 6. **Recipient check:** scanning opens a full-screen card that recomputes the SHA-256 offline: **Unchanged since issued**, or **Not valid** if any figure was edited, plus the registry date and an honest line on what this does and doesn't prove.
-7. **Cover note (English / Kiswahili):** AI writes the words with `{PLACEHOLDERS}`; the device fills in the verified figures.
+7. **Cover note (English / Kiswahili):** AI writes only the polite words around three placeholders, `{PERIOD}`, `{CLAIMS_BULLETS}` and `{PROOF_ID}`. The device fills in the verified facts, in natural Kiswahili (`displaySw`, written by hand for all 12 facts, never by a model) or English. If the model drops a placeholder or writes a number, the deterministic template is used instead.
 8. **Privacy ledger:** every AI call with where it ran (on-device, cloud, rules), latency, bytes sent and the exact payload, and a live "0 figures sent to cloud" check.
 
 ## How it uses Firebase AI Logic hybrid inference
@@ -38,36 +38,49 @@ const picker = getGenerativeModel(ai, {
   onDeviceParams: { promptOptions: { responseConstraint: pickSchema } },
   inCloudParams: { model: remoteConfig.cloud_model, generationConfig: { responseMimeType: 'application/json', responseSchema } },
 });
-// The prompt carries fact NAMES only: { id: 'avg_income', name: 'Average monthly income', meaning: '…' }
+// The prompt carries fact NAMES only: { id: 'avg_income', label: 'Average monthly income', describe: '…' }
 const res = await withTimeout(picker.generateContent(pickPrompt(pickPayload(input))), 8000);
 ledger.push({ source: res.response.inferenceSource, ms, bytes, payload });
 // Explicit, user-started Nano download with progress (never blocks the proof):
 await downloadModel.initializeDeviceModel((p) => progressBar(p));
 ```
 - **Identical prompts for Nano and the cloud**, both figure-free, so a `PREFER_ON_DEVICE` fallback can never leak data.
-- **Cover note with placeholders:** the model writes `{AVG_INCOME}`, the device substitutes `KES 49,000 received per month…` after the reply, and rejects any note with invented figures.
+- **Cover note with placeholders:** the cloud receives `{ requester, language, placeholders: ['{PERIOD}', '{CLAIMS_BULLETS}', '{PROOF_ID}'] }` and nothing else. The device substitutes the verified facts after the reply and rejects any note with a dropped placeholder or invented figure.
 - **Honest source reporting:** the ledger shows `inferenceSource`; if the SDK doesn't report it, we label the call as cloud rather than over-claim on-device privacy.
-- **Fails safe:** 8 s AI timeout, 5 s registry timeout, offline detection, and a rules engine that produces the same verified proof with no AI at all.
+- **Fails safe:** 8 s AI timeout plus a 5 s stream-stall limit, HTTP 429 and App Check failures degrade silently to the rules engine, a 5 s non-blocking registry (a blocked Firebase never freezes Build or Seal), and **Offline Rules mode makes literally zero outbound network requests** (fonts are self-hosted; Firebase is never even loaded).
 
 ## How we built it
-- **No-framework TypeScript + Vite**, installable PWA with an offline app shell and self-hosted fonts, so it is fast on mobile data and works with no connection.
+- **No-framework TypeScript + Vite**, installable PWA with an offline app shell and self-hosted fonts, so it is fast on mobile data and works with no connection. No compression library is shipped: the QR/link codec uses the browser's native `CompressionStream('deflate-raw')`.
 - `parse.ts`: SMS and statement parsers; keeps statement seconds, normalises newest-first statements and orders same-minute rows by balance continuity.
 - `proof.ts`: 12 deterministic claims with transaction lineage and kept-private counters.
-- `verify.ts`: figure and leak checks, balance chain, canonical SHA-256 Proof ID, and a lossless compact codec (deflate + base64url, ≈400 chars) for QR codes and links.
+- `verify.ts`: figure and leak checks, balance chain, canonical SHA-256 Proof ID, and a lossless compact codec (native deflate-raw + base64url, ≈400 chars, 4 KB decode cap) for QR codes and links.
 - `ai.ts`: hybrid routing, zero-figure payloads, placeholder cover notes, timeouts, minimisation guard.
 - **Firebase:** AI Logic, App Check (reCAPTCHA Enterprise), Remote Config (`cloud_model`, `prompt_version`, `mode_default`), Anonymous Auth + Firestore hash-only registry, Hosting.
-- **50 unit tests** plus a scripted browser hand-test (real clicks, typing and PDF upload on desktop and a 390×844 phone viewport) covering all three modes, network-level zero-figure checks, QR decoding, tamper detection, timeouts and offline use.
+- **58 unit tests** plus a scripted browser hand-test (real clicks, typing and PDF upload on desktop and a 390×844 phone viewport) covering all three modes, network-level zero-figure checks, QR decoding, tamper detection, timeouts and offline use.
 
 ## How it is different
 - **Spending trackers** answer *"where did my money go?"* for the account owner. TunzaSiri solves **outbound data minimization**: answering *"what is the minimum I must prove to an outside party, and how can they verify it independently?"*
 - **Manual PDF black-out editors** require users to redact line by line and cannot condense 54 transactions into verified multi-month statements, detect an edited SMS balance chain, or give the recipient a QR code that proves the summary was not altered.
+
+## How TunzaSiri is different from my other entry, SokoMind
+I entered two projects in this hackathon, and they solve different problems for different people.
+- **SokoMind** is for the shopkeeper: counter bookkeeping and wholesale receipt OCR, helping a merchant run the business.
+- **TunzaSiri** is for the *customer, tenant or job applicant*: it minimizes what they send **outward** to a landlord, lender or employer, and gives the recipient a QR code to verify it offline. Nothing in it keeps books or reads receipts.
+
+✏️ *Prince: please confirm this one-line description of SokoMind matches your Devpost entry before submitting.*
+
+## Honest limits
+- **"Unchanged since issued", not "Authentic".** The recipient card confirms the card was not edited after TunzaSiri issued it, not that Safaricom certified the underlying SMS. The registry is a convenience (issue date); the offline hash check stands on its own.
+- **Gemini Nano in the browser** runs on desktop Chrome only, with plenty of free disk and memory. Everyone else uses zero-figure cloud assist or Offline Rules, which is why Layer 0 is a complete product.
+- **Free-tier cloud assist.** Google's Gemini API free tier lets people at Google read prompts, so prompts hold fact names only. It is for users 18+ outside the EEA, UK and Switzerland; those users (and anyone offline) use on-device or Offline Rules and lose nothing.
+- **Real-statement coverage.** Fuliza, Pochi la Biashara, M-Shwari and KCB M-Pesa rows are not parsed specially yet (no guessed patterns); the balance check flags what it cannot confirm.
 
 ## Challenges we ran into
 - **Phones and low-end laptops can't run Nano in the browser.** Rather than make them wait for a model they can't use, or send their data to the cloud, we redesigned the prompts so the cloud only ever sees fact names. The figures are filled in on the device.
 - **A first on-device request silently starts a multi-GB download.** Auto mode therefore uses Nano only when it is already available, and the download is an explicit button with progress.
 - **Small on-device models over-select.** A deterministic `minimizeSelection` guard keeps the selection to what the requester needs.
 - **False integrity warnings.** Statement rows sharing the same minute, or listed newest-first, could break the balance chain on honest statements; ordering now uses seconds and balance continuity.
-- **Saying only what is true.** The recipient card says "Unchanged since issued", not "Authentic", and states that it doesn't prove the original statement was genuine.
+- **Saying only what is true.** The recipient card says "Unchanged since issued", not "Authentic", and adds one plain line: it confirms the card was not edited after TunzaSiri issued it, not that Safaricom certified the underlying SMS.
 
 ## Accomplishments we are proud of
 - One privacy rule that holds on every device: zero figures leave the phone or laptop, verified in tests and in the browser's network log.
@@ -86,17 +99,17 @@ Hybrid AI isn't only about where the model runs; it's about what the model needs
 ## Built during the submission period, and disclosure
 - **Built during the Submission Period (Nov 26 to Nov 30, 2026):** First commit is dated Nov 26, 2026.
 - ✏️ **AI assistance:** TunzaSiri was developed with assistance from AI coding tools. Product direction, privacy boundaries, scope decisions, live Nano verification, and final review were performed by the author. All demo statements and SMS fixtures are synthetic.
-- **Open-source dependencies:** Firebase JS SDK, pdf.js (Apache-2.0), fflate, qrcode-generator, Inter and Fraunces fonts (OFL), Vite and Vitest (MIT).
+- **Open-source dependencies:** Firebase JS SDK, pdf.js (Apache-2.0), qrcode-generator, Inter and Fraunces fonts (OFL), Vite and Vitest (MIT).
 
 ## Testing instructions
-1. Open `https://tunzasiri.web.app` (desktop or phone; no sign-in). Continue with **Auto** on the first-run card.
+1. Open `https://tunzasiri.web.app` (desktop or phone; no sign-in, no pop-up). The **AI assist** bar above Step 1 starts on **Auto Hybrid**; **See exact payload** shows what cloud assist would receive.
 2. Choose **Landlord / agent**, type `18000` as the proposed rent, click **Demo statement**, then **Build my proof privately**.
-   - With Gemini Nano ready (desktop Chrome), the ledger shows **On-device**. Without it, the ledger shows **Cloud · 0 figures**: open **Exact payload sent** to see fact names only. Choose **Offline** to see the rules path.
+   - With Gemini Nano ready (desktop Chrome), the ledger shows **On-device**. Without it, the ledger shows **Cloud · 0 figures**: open **Exact payload sent** to see fact names only. Choose **Offline Rules** to see the rules path (zero network requests; check the Network tab).
    - To force the no-Nano path on any machine, open `https://tunzasiri.web.app/?nonano`.
 3. Tick or untick a fact under "more facts you could add" and watch the Draft ID change. Click **Seal & share**.
 4. Scan the QR code with a phone (or click **Copy link** and open it): the recipient card reads **Unchanged since issued**. Edit any character in the middle of the link: **Not valid**.
 5. Click **Try to fake it**, then build again: the balance-chain check stamps an **Integrity warning**.
-6. Click **Draft note** (English or Kiswahili) after sealing.
+6. Click **Draft note** (English or Kiswahili) after sealing; **WhatsApp** then carries the note and the link.
 
 ## Try it
 - Live app: https://tunzasiri.web.app (instant synthetic demo: https://tunzasiri.web.app/?demo)

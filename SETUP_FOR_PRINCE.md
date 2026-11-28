@@ -1,25 +1,26 @@
-# TunzaSiri: Morning Check and Final Submission Steps
+# TunzaSiri: what only you need to do
 
-Deadline: **#BuildHybridAI 2026 closes Mon Dec 1, 2026 at 01:00 EAT** (Nov 30, 2:00 PM PST).
+Deadlines (EAT): **code freeze Mon Nov 30, 12:00** · target Devpost submission **Mon Nov 30, 18:00** · hard cutoff **Tue Dec 1, 01:00** (Mon Nov 30, 2:00 PM PST).
 
-## Completed Automatically Overnight
-- Fixed Gemini Nano over-selection so Landlord proofs select only the 4 to 5 minimal facts instead of dumping all 11 (`minimizeSelection` + prompt cap in `src/lib/ai.ts`).
-- Aligned all privacy copy in `index.html`, `src/main.ts`, `src/lib/ai.ts`, and `remoteconfig.template.json`.
-- Fixed Firestore re-registration so rebuilding an identical proof reports **Proof ID already registered** cleanly (`src/lib/firebase.ts`).
-- Extended leak detection and cloud request scrubbing for Kenyan `01...` / `07...` / `+254...` numbers, emails, and national IDs, plus cover-note figure and leak checking (`src/lib/verify.ts`).
-- Added **Copy JSON** on the proof card and **Load proof file (.json)** in the recipient checker (`src/main.ts`).
-- Redesigned UI into a clear archival **Sealed Financial Attestation** layout (`src/style.css`, `src/main.ts`, `index.html`).
-- Expanded Vitest coverage to **33 passing tests** (`npm test`), built production bundle (`npm run build`), updated screenshots (`docs/*.png`), pushed to `princenzmw/tunzasiri`, and deployed live to `https://tunzasiri.web.app`.
+## Your list (from your plan, section 8)
+1. **Real-statement dry run (20 to 30 min, offline):** load your own M-Pesa PDF at `https://tunzasiri.web.app` with **Offline Rules** selected. Tell me: parsed row count vs the PDF's, any missed rows, and the redacted wording of any Fuliza / Pochi la Biashara / M-Shwari / KCB M-Pesa rows (never paste real names, phones or codes). Until then those rows use clearly-labelled placeholders, not guessed patterns.
+2. **Device verification (45 min):** on your Nano Chrome laptop (T1) and your Android phone (T3): build a proof, scan the QR from another screen, and send a `#v=` link to yourself on WhatsApp (the fragment must survive).
+3. **Firebase Console and AI Studio (15 min):** check the Gemini free-tier quota in AI Studio. Optionally set Firestore **App Check → Enforced** after the live tests pass, then re-open `https://tunzasiri.web.app/?demo&seal` to confirm it still registers (1-click rollback if ad blockers cause trouble). I did not touch any console setting, and no debug token is in the build.
+4. **Record the video and submit on Devpost** before Mon Nov 30, 18:00 EAT. Follow `DEMO_SCRIPT.md` (the old narration audio no longer matches; see the warning at its top). Review the ✏️ lines in `DEVPOST.md` (four: Inspiration, the SokoMind description, the Nano-verified claim, and the AI-assistance disclosure).
 
-## Quick Morning Steps (about 15 minutes)
-1. **Verify updated Nano behavior on your Chrome (2 min):**
-   - Open `https://tunzasiri.web.app` in desktop Chrome (where Gemini Nano is already downloaded).
-   - Select **Landlord / agent**, rent `18000`, click **Demo statement**, click **Build my proof privately**.
-   - Confirm the status badge says **On-device · Gemini Nano** and the Proof card now shows only the minimal landlord facts (not loans, savings, or lowest balance).
-2. **Record final demo video (5 to 10 min):**
-   - Pre-mastered narration audio and `.srt` captions matching `DEMO_SCRIPT.md` are ready in `d:\Clones\CAREER\PRINCENZMW\BETTER_ME\videos\TunzaSiri_Demo_Voiceover.wav` and `TunzaSiri_Demo_Narration.srt`.
-   - Record your Chrome screen following `DEMO_SCRIPT.md` (with Tab A `https://tunzasiri.web.app/` and Tab B `https://tunzasiri.web.app/?nonano`) or drop your screen capture so audio + video mux cleanly under 3:00, then upload Public to YouTube.
-3. **Check `DEVPOST.md` and submit on `#BuildHybridAI 2026`:**
-   - Review the two `✏️` lines in `DEVPOST.md` (personal inspiration note and AI assistance disclosure).
-   - Submit **TunzaSiri** as your second `#BuildHybridAI 2026` entry (Devpost rules permit multiple substantially different submissions per entrant).
-   - Gallery images ready in `docs/`: `2-proof.png`, `6-cover-note.png`, `3-tamper.png`, `5-recipient-check.png`, `4-mobile.png`, `1-landing.png`.
+## Timeline
+| Window | Task | Owner |
+|---|---|---|
+| Sat Nov 28 night | Items 1, 2, 3, 4, 5a, 6, 7a built, tested, deployed | Done |
+| Sun Nov 29 | Your device tests; send me any bug; docs/screenshots refresh; optional App Check Enforce | You + me |
+| Mon Nov 30, 12:00 | **Code freeze** (bug fixes only) | Both |
+| Mon Nov 30, 12:00 to 15:00 | Record the 3:00 demo video, upload Public to YouTube | You |
+| Mon Nov 30, 15:00 to 18:00 | Review ✏️ lines, submit TunzaSiri as your second #BuildHybridAI entry | You |
+| Mon 18:00 to Tue 01:00 | Buffer | |
+
+## Known risks (and the mitigation already in the build)
+- **Gemini free-tier privacy / EEA-UK-CH:** the cloud only ever receives fact names and placeholders; Offline Rules and on-device paths are complete products.
+- **429 quota during judging:** silent fallback to rules.
+- **Firestore App Check Enforce + ad blockers:** registry is non-blocking; the status line reads "Registry offline (local hash verified)".
+- **Real statement differs from the synthetic one:** item 1 above; no guessed parsers.
+- **Stale service worker after a late deploy:** network-first HTML, `sw.js` is `no-cache`.

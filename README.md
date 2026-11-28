@@ -14,9 +14,9 @@ In Kenya, renting a flat, joining a SACCO or confirming income often means forwa
 | **Cloud assist** (Firebase AI Logic `ONLY_IN_CLOUD`, `gemini-3.5-flash-lite`) | Phones, other browsers, any computer without Nano | **Fact names and placeholder tokens only. Zero figures** |
 | **Built-in rules** (no AI) | Everyone, including offline | Nothing |
 
-The user picks **Auto** (default), **On-device only** or **Offline** in a segmented control. Auto uses Nano when it is already downloaded; otherwise it uses cloud assist immediately instead of silently starting a multi-GB model download. A **Download Nano** button starts the download explicitly, in the background, with a progress bar; proofs keep working while it runs.
+The user picks **Auto Hybrid** (default), **On-Device Only** or **Offline Rules** in an inline bar above Step 1 (no pop-up; the choice is remembered; **See exact payload** shows what cloud assist would receive). **Offline Rules makes zero outbound network requests**: fonts are self-hosted and Firebase is never loaded. Auto uses Nano when it is already downloaded; otherwise it uses cloud assist immediately instead of silently starting a multi-GB model download. A **Download Nano** button starts the download explicitly, in the background, with a progress bar; proofs keep working while it runs.
 
-**The zero-figure design.** The fact picker sends the cloud the *names* of computed facts ("Average monthly income: average money received per month"), never their values. The cover-note prompt asks the model to write `{AVG_INCOME}`-style placeholders, and the device fills in the verified sentences after the reply arrives. The same prompts are used for Nano and the cloud, so even a `PREFER_ON_DEVICE` fallback can never leak a figure. The **Privacy ledger** shows every AI call: where it ran, latency, bytes sent, and the exact payload, with a live "0 figures sent" check. Free-text requests are scrubbed of phone numbers, emails and any 3+ digit number, and shown to the user for approval before their first cloud call.
+**The zero-figure design.** The fact picker sends the cloud the *names* of computed facts ("Average monthly income: average money received per month"), never their values. The cover-note prompt receives only `{requester, language, placeholders: ['{PERIOD}', '{CLAIMS_BULLETS}', '{PROOF_ID}']}`; the device fills in the verified facts (hand-written English `display` or Kiswahili `displaySw`) after the reply arrives. The same prompts are used for Nano and the cloud, so even a `PREFER_ON_DEVICE` fallback can never leak a figure. The **Privacy ledger** shows every AI call: where it ran, latency, bytes sent, and the exact payload, with a live "0 figures sent" check. Free text is sent only for the "Someone else" requester, scrubbed of phone numbers, emails and any 3+ digit number, and shown to the user for approval before the first cloud call.
 
 | Draft with fact ticks | Sealed, with QR and share |
 |---|---|
@@ -39,21 +39,21 @@ The user picks **Auto** (default), **On-device only** or **Offline** in a segmen
 | Share: QR code / link / WhatsApp / Web Share / PDF / file | Proof travels in the URL fragment `#v=…` (never sent to a server) | Compact, lossless proof (≈400 chars) |
 | Cover note (English / Kiswahili) | Nano or cloud assist writes words with placeholders; device fills figures | Fact names and placeholder tokens |
 
-**Recipient check.** Opening a `#v=` link (or scanning the QR) shows a full-screen card: the browser decodes the compact proof, recomputes its SHA-256 and compares it with the Proof ID inside the link (works offline), then checks the hash-only registry. A changed figure shows **Not valid**. A match shows **Unchanged since issued**, with the honest limit spelled out: it proves the summary was not altered after issue, not that the original statement was genuine.
+**Recipient check.** Opening a `#v=` link (or scanning the QR) shows a full-screen card: the browser decodes the compact proof, recomputes its SHA-256 and compares it with the Proof ID inside the link (works offline), then checks the hash-only registry. A changed figure shows **Not valid**. A match shows **Unchanged since issued**, with the honest limit spelled out: this confirms the card was not edited after TunzaSiri issued it, not that Safaricom certified the underlying SMS.
 
-**Resilience.** AI calls time out after 8 s (cover note 12 s) and registry/config calls after 5 s, falling back silently to rules or the template. With no network, Auto skips the cloud entirely. The app is an installable **PWA** that loads and builds proofs fully offline (self-hosted fonts, cached PDF worker). On Android, the installed app appears in the **share sheet**, so a statement PDF can be shared straight from Files or WhatsApp.
+**Resilience.** AI calls time out after 8 s (cover note 12 s, with a 5 s stream-stall limit); HTTP 429, App Check failures and blocked networks fall back silently to rules or the template. The app learns in the background (2.5 s cap) whether the cloud is reachable, so Build never waits on a blocked network. Registry writes never block Build or Seal (5 s cap; the status line then reads "Registry offline (local hash verified)"). The app is an installable **PWA** that loads and builds proofs fully offline (self-hosted fonts; the PDF reader and its worker are cached lazily on first PDF open). On Android, the installed app appears in the **share sheet**, so a statement PDF can be shared straight from Files or WhatsApp.
 
 ## Why the AI cannot inflate figures or leak identities
 - **Code computes every number** (`src/lib/proof.ts`); each claim traces back to transaction codes.
 - **AI only chooses which facts** (`src/lib/ai.ts`: `pickClaims` + `minimizeSelection`); sentences come from deterministic wording, and any model-written reason containing a figure is dropped.
 - **Placeholders for the cover note** (`fillCover`); a note with invented figures or missing tokens is replaced by the verified template.
 - **Balance-chain check:** `previous ± amount − fee = new balance`; an edited amount marks the card **Integrity warning** and affected facts **Unconfirmed**. Rows are ordered by date, time, seconds and balance continuity, and newest-first statements are normalised, so honest statements never show false breaks.
-- **SHA-256 Proof ID** over canonical JSON; the compact QR/link codec is lossless, so the recipient recomputes the exact hash.
+- **SHA-256 Proof ID** over canonical JSON; the compact QR/link codec (native `CompressionStream('deflate-raw')`, no library, 4 KB decode cap) is lossless, so the recipient recomputes the exact hash.
 
 ## Firebase products used
 - **Firebase AI Logic** (`firebase/ai`): hybrid inference modes, `initializeDeviceModel` with progress, JSON `responseConstraint` (Nano) and `responseSchema` (cloud), streaming, `inferenceSource` reporting.
 - **App Check** with reCAPTCHA Enterprise. Debug tokens never ship in production builds.
-- **Remote Config:** `cloud_model`, `prompt_version`, `mode_default`.
+- **Remote Config:** `cloud_model`, `prompt_version`, `mode_default` (the older `allow_cloud_default` still works as a fallback).
 - **Anonymous Auth + Cloud Firestore:** hash-only registry; rules allow `get` by 64-hex hash, deny `list`, create-only with a strict field whitelist and date format.
 - **Firebase Hosting** with cache and privacy headers.
 
@@ -61,7 +61,7 @@ The user picks **Auto** (default), **On-device only** or **Offline** in a segmen
 ```bash
 npm install
 npm run dev     # Chrome with Gemini Nano enabled for the on-device path
-npm test        # 50 Vitest tests: parsers, ordering, claims, zero-figure payloads, placeholders, routing, codec, tamper
+npm test        # 58 Vitest tests: parsers, ordering, claims, zero-figure payloads, placeholders, routing, codec, tamper
 npm run build   # type check + production bundle + service worker
 ```
 Demo URL parameters (synthetic data): `/?demo`, `/?demo=lender&statement`, `/?demo=employer`, `/?demo&tamper`, `/?demo&seal`, `/?demo&note`, `/?nonano` (behave as a device without Nano), `/?mode=rules|device|auto`.
