@@ -12,7 +12,7 @@ import {
 import { configured, loadFlags, cloudReady, registerProof, lookupProof, DEFAULTS, type Flags } from './lib/firebase';
 import {
   initModels, setSimulateNoNano, onDeviceStatus, downloadNano, pickClaims, pickPayload, scrubRequest, payloadHasNoFigures,
-  coverNote, coverTemplate, coverPayload, lastAIError, type Source, type Mode, type Lang, type CoverInput, type PickInput,
+  coverNote, coverTemplate, coverPayload, coverUsesAI, lastAIError, warmNano, onWarmChange, nanoWarmState, firstBudget, type Source, type Mode, type Lang, type CoverInput, type PickInput,
 } from './lib/ai';
 import { InferenceMode } from 'firebase/ai';
 import { icon } from './ui/icons';
@@ -307,7 +307,9 @@ function renderNano() {
   const sim = simulatedNoNano ? ' <em>(simulated for demo)</em>' : '';
   let html = '';
   if (nanoReady()) {
-    html = `<div class="nano-card ok">${icon('chip')}<div><b>Gemini Nano is ready on this device.</b><small>${mode === 'rules' ? 'Offline mode: AI is switched off.' : 'Fact picking and the cover note run privately on your device.'}</small></div></div>`;
+    const w = nanoWarmState();
+    const warmLine = mode === 'rules' ? '' : w === 'warming' ? ' Loading the model into memory (first run only)…' : w === 'warm' ? ' Model loaded: instant from here.' : '';
+    html = `<div class="nano-card ok">${icon('chip')}<div><b>Gemini Nano is ready on this device.</b><small>${mode === 'rules' ? 'Offline Rules: AI is switched off.' : 'Fact picking and English cover notes run privately on your device.'}${warmLine}</small></div></div>`;
   } else if (!simulatedNoNano && (nano === 'downloadable' || nano === 'downloading' || downloading)) {
     html = `<div class="nano-card">${icon('chip')}<div><b>Gemini Nano can run on this device.</b><small>One-time download of several GB (cached once by Chrome), in the background. You can build your proof right now; it switches to on-device when ready.</small>
       <div class="progress" id="nanoProg" ${downloading ? '' : 'hidden'}><span style="width:0%"></span></div></div>
@@ -353,6 +355,7 @@ const cloudAI = () => configured && mode === 'auto';
 function setMode(m: Mode) {
   mode = m; store.set('mode', m); setStatus();
   if (m === 'auto') { void ensureFlags(); if (!nanoReady()) void cloudReady(); }
+  if (m !== 'rules' && nanoReady()) void warmNano();
 }
 
 /** The exact text/JSON the current settings would send to cloud assist. Nothing in rules/device-only mode. */
@@ -440,7 +443,11 @@ async function build() {
     let allowRequest = true;
     if (r === InferenceMode.ONLY_IN_CLOUD && input.sendRequest && scrubRequest(req) && !cloudRequestOk) allowRequest = await confirmRequest(input);
     if (!allowRequest) input.request = '';
+    const coldNano = r !== InferenceMode.ONLY_IN_CLOUD && nanoWarmState() !== 'warm';
+    const parsedHtml = $('#parsed').innerHTML;
+    if (coldNano) $('#parsed').innerHTML = `<span class="working"><span class="dot-spin" aria-hidden="true"></span> Choosing facts on your device… <small>the first run loads Gemini Nano, up to ${Math.round(firstBudget() / 1000)} s; after that it is instant. Built-in rules take over if it takes longer.</small></span>`;
     const res = await pickClaims(input);
+    if (coldNano) $('#parsed').innerHTML = parsedHtml;
     if (seq !== buildSeq) return;
     if (res) {
       picked = res.value.claims.map((c) => c.id);
@@ -701,21 +708,33 @@ async function cover() {
   out.textContent = '';
   out.classList.add('streaming');
   let src: Source = 'rules';
+  let how = '';
   const r = mode === 'rules' ? undefined : route();
-  if (r !== undefined && configured) {
+  if (!coverUsesAI(i.lang)) {
+    // Kiswahili: hand-written, vetted wording. On-device and cloud models write Kiswahili too unreliably for a message
+    // someone will send to a landlord, lender or employer.
+    ledger.push({ step: 'Cover note', source: 'rules', ms: 0, bytes: 0, note: 'Hand-written Kiswahili wording (no AI: AI Kiswahili is not reliable enough yet). Nothing sent.' });
+    how = 'Hand-written Kiswahili';
+  } else if (r !== undefined && configured) {
+    const cold = r !== InferenceMode.ONLY_IN_CLOUD && nanoWarmState() !== 'warm';
+    const where = r === InferenceMode.ONLY_IN_CLOUD ? 'with cloud assist (no figures)' : 'on your device';
+    $('#noteSrc').innerHTML = `<span class="working"><span class="dot-spin" aria-hidden="true"></span> Drafting ${where}…${cold ? ' <small>first run loads Gemini Nano, up to ' + Math.round(firstBudget() / 1000) + ' s</small>' : ''}</span>`;
     const res = await coverNote(i, (t) => (out.textContent = t));
     if (res) {
-      out.textContent = res.value; src = res.source;
+      out.textContent = res.value; src = res.source; how = 'AI-written, wording and figures checked';
       ledger.push({ step: 'Cover note', source: res.source, ms: res.ms, bytes: res.source === 'in_cloud' ? res.bytes : 0, payload: res.payload });
-    } else ledger.push({ step: 'Cover note', source: 'rules', ms: 0, bytes: 0, attempted: r !== InferenceMode.ONLY_ON_DEVICE ? JSON.stringify(coverPayload(i), null, 2) : undefined, note: lastAIError ? `AI unavailable (${lastAIError}), used template` : 'used template' });
-  } else ledger.push({ step: 'Cover note', source: 'rules', ms: 0, bytes: 0, note: 'Verified template' });
+    } else {
+      how = 'Vetted template';
+      ledger.push({ step: 'Cover note', source: 'rules', ms: 0, bytes: 0, attempted: r !== InferenceMode.ONLY_ON_DEVICE ? JSON.stringify(coverPayload(i), null, 2) : undefined, note: lastAIError ? `AI note not used (${lastAIError}), vetted template instead` : 'vetted template' });
+    }
+  } else { ledger.push({ step: 'Cover note', source: 'rules', ms: 0, bytes: 0, note: 'Vetted template. Nothing sent.' }); how = 'Vetted template'; }
   if (src === 'rules') out.textContent = coverTemplate(i);
   out.classList.remove('streaming');
   renderLedger();
   const check = checkCoverNote(out.textContent ?? '', checked, ids);
   let fig = '<span class="badge ok">' + icon('check') + ' Figures match proof</span>';
-  if (check.leaks.length || check.stray.length) { out.textContent = coverTemplate(i); src = 'rules'; fig = '<span class="badge warn">Replaced with verified template</span>'; }
-  $('#noteSrc').innerHTML = `<span class="pill ${SRC[src].cls}">${icon(SRC[src].ic)}${SRC[src].short}</span>${fig}<button class="btn ghost sm" id="copyNote">${icon('copy')}<span>Copy note</span></button>`;
+  if (check.leaks.length || check.stray.length) { out.textContent = coverTemplate(i); src = 'rules'; how = 'Vetted template'; fig = '<span class="badge warn">Replaced with verified template</span>'; }
+  $('#noteSrc').innerHTML = `<span class="pill ${SRC[src].cls}">${icon(SRC[src].ic)}${SRC[src].short}</span>${fig}<span class="badge neutral" data-how>${esc(how)}</span><button class="btn ghost sm" id="copyNote">${icon('copy')}<span>Copy note</span></button>`;
   $('#copyNote').onclick = () => copy(out.textContent ?? '', 'Note copied.');
   coverText = out.textContent ?? '';
   updateShare();
@@ -893,6 +912,9 @@ async function openShared() {
   setStatus();
   // Learn in the background whether the cloud is reachable, so Build never waits on a blocked network.
   if (cloudAI() && !nanoReady()) void cloudReady();
+  // Chrome already has Nano: load it into memory in the background so the first real request is fast (no download, no network).
+  onWarmChange(() => renderNano());
+  if (mode !== 'rules' && nanoReady()) void warmNano();
   void flagsDone.then((f) => {
     if (!explicit && ['auto', 'device', 'rules'].includes(f.mode_default)) { mode = f.mode_default as Mode; setStatus(); }
   });

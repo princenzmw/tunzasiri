@@ -4,7 +4,7 @@ import { SAMPLE } from '../src/lib/sample';
 import { CLAIMS, PRESETS, computeAll } from '../src/lib/proof';
 import { InferenceMode } from 'firebase/ai';
 import { resolveMode } from '../src/lib/firebase';
-import { minimizeSelection, pickPayload, pickPrompt, scrubRequest, payloadHasNoFigures, coverPayload, coverPrompt, fillCover, coverHasOwnFigures, PERIOD_TOKEN, BULLETS_TOKEN, PROOF_TOKEN, routeFor, withTimeout, sourceOf, describeAIError, coverTemplate, STREAM_STALL_MS } from '../src/lib/ai';
+import { minimizeSelection, pickPayload, pickPrompt, scrubRequest, payloadHasNoFigures, coverPayload, coverPrompt, fillCover, coverHasOwnFigures, PERIOD_TOKEN, BULLETS_TOKEN, PROOF_TOKEN, routeFor, withTimeout, sourceOf, describeAIError, coverTemplate, STREAM_STALL_MS, placeBullets, coverBullets, coverWordingProblem, coverUsesAI, firstBudget, AI_TIMEOUT_MS, COLD_BUDGET_MS } from '../src/lib/ai';
 
 const txns = parseAll(SAMPLE);
 const facts = computeAll(CLAIMS.map((c) => c.id), { txns, rentKES: 18000 });
@@ -87,7 +87,7 @@ describe('zero-figure payloads (the privacy rule)', () => {
 
   it('fills the three placeholders on the device (English)', () => {
     const filled = fillCover(raw, ci('en'))!;
-    expect(filled).toContain('- KES 49,000 received per month');
+    expect(filled).toContain('\u2022 KES 49,000 received per month');
     expect(filled).toContain('TS-AAAA-BBBB-CCCC');
     expect(filled).toContain('Sep 2026 – Nov 2026');
     expect(filled).not.toMatch(/\{[A-Z_]+\}/);
@@ -172,5 +172,102 @@ describe('hybrid routing', () => {
 
   it('withTimeout rejects a promise that never settles', async () => {
     await expect(withTimeout(new Promise(() => {}), 30)).rejects.toThrow(/timeout/);
+  });
+});
+
+
+describe('cover note layout: bullets always on their own lines', () => {
+  const mk = (lang: 'en' | 'sw') => ({ requester: 'landlord / agent', lang, period: 'Sep 2026 – Nov 2026', hash: 'TS-AAAA-BBBB-CCCC',
+    claims: [{ id: 'avg_income', label: 'x', text: 'KES 49,000 received per month on average over 3 months', textSw: 'Wastani wa KES 49,000 kwa mwezi kwa miezi 3' },
+             { id: 'steady', label: 'y', text: 'Steady income in 3 of 3 months', textSw: 'Kipato thabiti katika miezi 3 kati ya 3' }] });
+  const lines = (t: string) => t.split('\n');
+  const bulletLines = (t: string) => lines(t).filter((l) => l.startsWith('\u2022 '));
+
+  it('the exact bug: "Kwa ujumla, {CLAIMS_BULLETS}" no longer leaves a dangling comma or inline bullet', () => {
+    const f = fillCover(`Habari, muhtasari wangu wa ${PERIOD_TOKEN}. Kwa ujumla, ${BULLETS_TOKEN} Kitambulisho ${PROOF_TOKEN}.`, mk('sw'))!;
+    expect(f).toContain('Kwa ujumla:\n\n\u2022 Wastani wa KES 49,000');
+    expect(f).not.toMatch(/ujumla,\s*[\u2022-]/);
+    expect(bulletLines(f)).toHaveLength(2);
+    expect(f).toContain('\n\nKitambulisho TS-AAAA-BBBB-CCCC.');
+  });
+
+  it('works wherever the model puts the token, in both languages', () => {
+    for (const lang of ['en', 'sw'] as const) {
+      for (const raw of [
+        `Hello. In short, ${BULLETS_TOKEN} Proof ${PROOF_TOKEN} ${PERIOD_TOKEN}`,
+        `Hello ${PERIOD_TOKEN}.\n${BULLETS_TOKEN}\nProof ${PROOF_TOKEN}`,
+        `Hello ${PERIOD_TOKEN}:\n\n${BULLETS_TOKEN}\n\nProof ${PROOF_TOKEN}`,
+        `${BULLETS_TOKEN} Proof ${PROOF_TOKEN} ${PERIOD_TOKEN}`,
+        `Hello - ${BULLETS_TOKEN} - Proof ${PROOF_TOKEN} ${PERIOD_TOKEN}`,
+      ]) {
+        const f = fillCover(raw, mk(lang))!;
+        expect(bulletLines(f)).toHaveLength(2);
+        const l = lines(f); const first = l.findIndex((x) => x.startsWith('\u2022 '));
+        if (first > 0) { expect(l[first - 1]).toBe(''); expect(l[first - 2]).toMatch(/[.:!?]$/); } // blank line, then a lead-in sentence
+        expect(l.filter((x) => x.startsWith('\u2022 ')).every((x) => !/[,;]\s*\u2022/.test(x))).toBe(true);
+        expect(f).not.toMatch(/\{[A-Z_]+\}/);
+        expect(f).not.toMatch(/\n{3,}/);
+      }
+    }
+  });
+
+  it('the vetted templates use the same layout (lead-in sentence, blank line, bullets)', () => {
+    for (const lang of ['en', 'sw'] as const) {
+      const t = coverTemplate(mk(lang));
+      expect(bulletLines(t)).toHaveLength(2);
+      expect(t).toMatch(/:\n\n\u2022 /);
+      expect(t).toContain('TS-AAAA-BBBB-CCCC');
+    }
+  });
+
+  it('placeBullets alone: lead-in punctuation repaired, trailing text starts a paragraph', () => {
+    expect(placeBullets(`So, ${BULLETS_TOKEN} thanks`, '\u2022 a')).toBe('So:\n\n\u2022 a\n\nThanks');
+    expect(coverBullets(mk('en'))).toBe('\u2022 KES 49,000 received per month on average over 3 months\n\u2022 Steady income in 3 of 3 months');
+  });
+});
+
+describe('Kiswahili is vetted wording, not AI prose', () => {
+  it('AI is used for English notes only', () => {
+    expect(coverUsesAI('en')).toBe(true);
+    expect(coverUsesAI('sw')).toBe(false);
+  });
+  it('the Kiswahili template is complete: greeting, period, bullets, Proof ID line, closing, per requester', () => {
+    for (const requester of ['landlord / agent', 'lender / sacco', 'employer / hr', 'someone else']) {
+      const t = coverTemplate({ requester, lang: 'sw', period: 'Sep 2026 – Nov 2026', hash: 'TS-AAAA-BBBB-CCCC', claims: [{ id: 'a', label: 'a', text: 'x', textSw: 'Wastani wa KES 49,000 kwa mwezi' }] });
+      expect(t.startsWith('Habari,')).toBe(true);
+      expect(t).toContain('kipindi cha Sep 2026 – Nov 2026');
+      expect(t).toContain('\u2022 Wastani wa KES 49,000 kwa mwezi');
+      expect(t).toContain('Proof ID: TS-AAAA-BBBB-CCCC');
+      expect(t.trim().endsWith('Asante kwa muda wako.')).toBe(true);
+      expect(t).not.toMatch(/\{[A-Z_]+\}/);
+    }
+    expect(coverTemplate({ requester: 'landlord / agent', lang: 'sw', period: 'p', hash: 'h', claims: [] })).toContain('kulipa kodi');
+    expect(coverTemplate({ requester: 'lender / sacco', lang: 'sw', period: 'p', hash: 'h', claims: [] })).toContain('kulipa mkopo');
+    expect(coverTemplate({ requester: 'employer / hr', lang: 'sw', period: 'p', hash: 'h', claims: [] })).toContain('kuthibitisha kipato');
+  });
+});
+
+describe('wording gate for AI-written English notes', () => {
+  const good = `Hello, thank you for asking for my M-Pesa statement. I would like to share a verified summary for ${PERIOD_TOKEN} instead, because it contains what you need to decide. Here is what it shows:\n${BULLETS_TOKEN}\nYou can check it with proof ID ${PROOF_TOKEN}, and I am happy to answer any question. Thank you for your time.`;
+  it('accepts a normal polite note', () => {
+    expect(coverWordingProblem(good.replace('Here is what it shows', 'This is what it shows'))).toBeUndefined();
+  });
+  it('rejects garbled, foreign, repetitive, boilerplate or off-tone text', () => {
+    expect(coverWordingProblem('Mtu mwanangu, huu ni kifupi cha wafanyakazi, na ninaamini unatosha kwa mtazamo wako. Asante sana kwa upendaji wako ' + BULLETS_TOKEN + ' ' + PROOF_TOKEN)).toBeTruthy();
+    expect(coverWordingProblem(good)).toBe('chat boilerplate'); // "Here is" lead-in from a chatty model
+    expect(coverWordingProblem('Hello hello hello I thank you thank you for the the summary of my statement please check it kindly today ' + BULLETS_TOKEN)).toBeTruthy();
+    expect(coverWordingProblem('Short. ' + BULLETS_TOKEN)).toBe('length');
+    expect(coverWordingProblem('Thank you. I am sharing a summary of my statement with you because it is enough to decide. \u{1F600} I hope it helps and I am happy to answer questions, thanks. ' + BULLETS_TOKEN)).toBe('unexpected characters');
+    expect(coverWordingProblem('The weather today is quite nice and the sky is blue so we can all go to the market and buy some fresh fruit and vegetables for the whole family to eat later tonight at home ' + BULLETS_TOKEN)).toBeTruthy();
+  });
+});
+
+describe('Nano cold-start budgets', () => {
+  it('the first on-device call gets a long budget; warm and cloud calls keep the 8 s limit', () => {
+    expect(COLD_BUDGET_MS).toBeGreaterThanOrEqual(20000);
+    expect(firstBudget('cold', true)).toBe(COLD_BUDGET_MS);
+    expect(firstBudget('warming', true)).toBe(COLD_BUDGET_MS);
+    expect(firstBudget('warm', true)).toBe(AI_TIMEOUT_MS);
+    expect(firstBudget('cold', false)).toBe(AI_TIMEOUT_MS); // cloud
   });
 });

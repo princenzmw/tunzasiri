@@ -407,3 +407,9 @@ dialog[open] { animation: pop .25s cubic-bezier(.2,.8,.2,1.1); }
   .qr-print { display: block; width: 120px; } .qr-print .qr { width: 120px; height: 120px; }
   .box { display: none; }
 }
+
+.working { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: .9rem; color: var(--ink2); }
+.working small { color: var(--muted); font-size: .8rem; flex-basis: 100%; }
+.dot-spin { width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid var(--brand); border-right-color: transparent; animation: spin .8s linear infinite; flex: none; }
+.badge.neutral { background: var(--surface2); color: var(--ink2); border: 1px solid var(--line); }
+@media (prefers-reduced-motion: reduce) { .dot-spin { animation-duration: 2.4s; } }
