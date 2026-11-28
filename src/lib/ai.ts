@@ -258,7 +258,7 @@ export function coverPayload(i: CoverInput) {
 }
 
 export function coverPrompt(p: ReturnType<typeof coverPayload>): string {
-  return `Write a short, warm, polite message (about one hundred words at most) in ${p.language} from a person in Kenya to their ${p.requester}.
+  return `Write a short, warm, polite message (about one hundred words at most) in ${p.language}, written by an applicant to their ${p.requester}. Write as the applicant; do not mention any country or say where you are writing from.
 They were asked for a full mobile-money statement. Instead they share a verified summary covering ${PERIOD_TOKEN}.
 Explain kindly that the summary is enough to decide, then list each fact as its own bullet line using ONLY its placeholder token, exactly as written (the app replaces tokens with verified figures):
 ${p.facts.map((f) => `- ${f.placeholder}  (${f.name})`).join('\n')}
