@@ -114,3 +114,48 @@ describe('extended PII leak detection and cover note checking', () => {
     expect(tainted.leaks).toEqual(expect.arrayContaining(['KIBO DESIGN STUDIO LTD', '0112345678']));
   });
 });
+
+describe('compact proof codec for QR codes and links', () => {
+  const mk = async () => {
+    const { parseAll } = await import('../src/lib/parse');
+    const { SAMPLE } = await import('../src/lib/sample');
+    const { computeAll } = await import('../src/lib/proof');
+    const { proofHash, commit, encodeCompact } = await import('../src/lib/verify');
+    const txns = parseAll(SAMPLE);
+    const cl = computeAll(['period', 'avg_income', 'income_months', 'rent_paid', 'rent_ratio'], { txns, rentKES: 18000 });
+    const proof = { v: 1 as const, app: 'TunzaSiri' as const, requester: { type: 'landlord' as const, label: 'Landlord / agent' }, issued: '2026-11-28',
+      claims: cl.map((c) => ({ id: c.id, label: c.label, value: c.value, unit: c.unit, text: c.display, badge: 'verified' as const })),
+      integrity: { transactions: txns.length, chainChecked: txns.length - 1, chainBreaks: 0 }, sourceCommitment: await commit(txns, 'salt') };
+    const hash = await proofHash(proof);
+    return { proof, hash, code: encodeCompact(proof, hash) };
+  };
+
+  it('round-trips losslessly, so the recipient recomputes the same hash offline', async () => {
+    const { decodeCompact, verifyExport, proofHash } = await import('../src/lib/verify');
+    const { proof, hash, code } = await mk();
+    const d = decodeCompact(code)!;
+    expect(d.proof).toEqual(proof);
+    expect(await proofHash(d.proof)).toBe(hash);
+    const r = await verifyExport(`https://tunzasiri.web.app/#v=${code}`);
+    expect(r.ok).toBe(true);
+    expect(code.length).toBeLessThan(700); // keeps the QR code scannable
+  });
+
+  it('detects a tampered figure inside a valid-looking link', async () => {
+    const { encodeCompact, verifyExport } = await import('../src/lib/verify');
+    const { proof, hash } = await mk();
+    const forged = { ...proof, claims: proof.claims.map((c) => (c.id === 'avg_income' ? { ...c, value: 99000, text: 'KES 99,000 received per month on average over 3 months' } : c)) };
+    const r = await verifyExport('#v=' + encodeCompact(forged, hash));
+    expect(r.ok).toBe(false);
+    expect(r.reason).toMatch(/changed after it was issued/);
+  });
+
+  it('rejects damaged, truncated and oversized codes safely', async () => {
+    const { decodeCompact, verifyExport } = await import('../src/lib/verify');
+    const { code } = await mk();
+    expect(decodeCompact(code.slice(0, code.length - 9))).toBeUndefined();
+    expect(decodeCompact('x'.repeat(5000))).toBeUndefined();
+    expect(decodeCompact('<script>')).toBeUndefined();
+    expect((await verifyExport('#v=' + code.slice(0, 30) + 'Q' + code.slice(31))).ok).toBe(false);
+  });
+});

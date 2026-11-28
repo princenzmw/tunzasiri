@@ -1,7 +1,7 @@
 {
   "parameters": {
-    "cloud_model": { "defaultValue": { "value": "gemini-3.5-flash-lite" }, "description": "Cloud model used for opt-in fallback (computed facts for selection, redacted proof for cover note)" },
-    "prompt_version": { "defaultValue": { "value": "v1" } },
-    "allow_cloud_default": { "defaultValue": { "value": "false" }, "description": "Privacy default: opt-in cloud fallback off" }
+    "cloud_model": { "defaultValue": { "value": "gemini-3.5-flash-lite" }, "description": "Cloud model for cloud assist. Receives fact NAMES and placeholder tokens only, never figures" },
+    "prompt_version": { "defaultValue": { "value": "v2-zero-figures" } },
+    "mode_default": { "defaultValue": { "value": "auto" }, "description": "Default AI mode: auto (Nano, else zero-figure cloud assist, else rules), device, or rules" }
   }
 }

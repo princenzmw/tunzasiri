@@ -2,30 +2,24 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="TunzaSiri: share the proof, not your whole statement. On-device AI picks what a landlord, lender or employer needs; code verifies every figure." />
-    <title>TunzaSiri - Share the proof, not your whole statement</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='10' fill='%2312212E'/><rect x='4' y='4' width='56' height='56' rx='7' fill='none' stroke='%230B6E4F' stroke-width='2.5'/><text x='32' y='42' font-size='25' text-anchor='middle' fill='%23D4A84B' font-family='Georgia,serif' font-weight='700'>TS</text></svg>" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="description" content="TunzaSiri: share the proof, not your whole M-Pesa statement. Your statement is parsed and verified in your browser; Gemini Nano helps on-device, and the cloud only ever sees fact names, never your figures." />
+    <meta name="theme-color" content="#f6f3ec" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b1513" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="light dark" />
+    <meta property="og:title" content="TunzaSiri: share the proof, not your whole statement" />
+    <meta property="og:description" content="A verified, privacy-first summary of your M-Pesa statement for landlords, lenders and employers." />
+    <title>TunzaSiri · Share the proof, not your whole statement</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <script>
+      try { const t = localStorage.getItem('tunzasiri.theme'); if (t) document.documentElement.dataset.theme = t; } catch {}
+    </script>
   </head>
   <body>
-    <header class="top">
-      <div class="brand">
-        <span class="logo" aria-hidden="true">TS</span>
-        <div>
-          <h1>TunzaSiri</h1>
-          <p>Share the proof, not your whole statement</p>
-        </div>
-      </div>
-      <div class="status" id="status"></div>
-    </header>
-    <main id="app"></main>
-    <footer>
-      <p>Parsing and verification run in your browser. Gemini Nano runs on-device when available; if you opt in to the cloud fallback, Gemini in the cloud sees only computed summary facts and your proof card, never raw transactions, names, or phone numbers.</p>
-      <p class="disclaimer">M-PESA is a trademark of Safaricom PLC. TunzaSiri is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Safaricom PLC. All demo data is synthetic.</p>
-    </footer>
+    <a class="skip" href="#main">Skip to content</a>
+    <div id="root"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

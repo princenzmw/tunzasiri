@@ -39,11 +39,17 @@ export function firebaseApp(): FirebaseApp | undefined {
   return app;
 }
 
+/** Registry and config calls must never hang the UI (ad-blockers, firewalls, flaky data): 5 s cap. */
+export const REGISTRY_TIMEOUT_MS = 5000;
+function timeout<T>(p: Promise<T>, ms = REGISTRY_TIMEOUT_MS): Promise<T> {
+  return new Promise<T>((res, rej) => { const t = setTimeout(() => rej(new Error('timeout')), ms); p.then((v) => { clearTimeout(t); res(v); }, (e) => { clearTimeout(t); rej(e); }); });
+}
+
 // Remote Config: tune the cloud model, prompt version and privacy default without shipping a new build.
 export const DEFAULTS = {
   cloud_model: 'gemini-3.5-flash-lite',
-  prompt_version: 'v1',
-  allow_cloud_default: false,
+  prompt_version: 'v2-zero-figures',
+  mode_default: 'auto',
 };
 export type Flags = typeof DEFAULTS;
 
@@ -54,11 +60,12 @@ export async function loadFlags(): Promise<Flags> {
     const rc = getRemoteConfig(a);
     rc.settings.minimumFetchIntervalMillis = 60 * 60 * 1000;
     rc.defaultConfig = DEFAULTS as any;
-    await fetchAndActivate(rc);
+    await timeout(fetchAndActivate(rc), 3000);
+    const mode = getValue(rc, 'mode_default').asString();
     return {
-      cloud_model: getValue(rc, 'cloud_model').asString(),
-      prompt_version: getValue(rc, 'prompt_version').asString(),
-      allow_cloud_default: getValue(rc, 'allow_cloud_default').asBoolean(),
+      cloud_model: getValue(rc, 'cloud_model').asString() || DEFAULTS.cloud_model,
+      prompt_version: getValue(rc, 'prompt_version').asString() || DEFAULTS.prompt_version,
+      mode_default: ['auto', 'device', 'rules'].includes(mode) ? mode : DEFAULTS.mode_default,
     };
   } catch {
     return { ...DEFAULTS };
@@ -78,6 +85,9 @@ async function uid(): Promise<string | undefined> {
 export interface RegisterResult { status: 'created' | 'exists' | 'failed'; issued?: string }
 
 export async function registerProof(hash: string, r: Registered): Promise<RegisterResult> {
+  return timeout(registerInner(hash, r)).catch(() => ({ status: 'failed' as const }));
+}
+async function registerInner(hash: string, r: Registered): Promise<RegisterResult> {
   const existing = await lookupProof(hash).catch(() => undefined);
   if (existing) return { status: 'exists', issued: existing.issued };
   const id = await uid().catch(() => undefined);
@@ -93,6 +103,9 @@ export async function registerProof(hash: string, r: Registered): Promise<Regist
   }
 }
 export async function lookupProof(hash: string): Promise<(Registered & { createdAt?: { toDate(): Date } }) | null | undefined> {
+  return timeout(lookupInner(hash)).catch(() => undefined);
+}
+async function lookupInner(hash: string): Promise<(Registered & { createdAt?: { toDate(): Date } }) | null | undefined> {
   const a = firebaseApp();
   if (!a) return undefined;
   const snap = await getDoc(doc(getFirestore(a), 'proofs', hash)).catch(() => undefined);

@@ -1,6 +1,7 @@
 // Deterministic verification: recompute, compare, detect leaks, check the balance chain, hash the proof.
 import type { Txn } from './parse';
-import type { ClaimValue, RequesterId } from './proof';
+import { CLAIMS, PRESETS, UNIT, type ClaimId, type ClaimValue, type RequesterId } from './proof';
+import { deflateSync, inflateSync, strToU8, strFromU8 } from 'fflate';
 
 export type Badge = 'verified' | 'mismatch' | 'leak' | 'no_figures' | 'unconfirmed';
 export interface Checked { claim: ClaimValue; sentence: string; badge: Badge; found: number[]; bad: number[]; leaks: string[]; final: string }
@@ -125,12 +126,67 @@ export const commit = (txns: Txn[], salt: string) => sha256(salt + '|' + sourceS
 export const proofHash = (p: Proof) => sha256(canonical(p));
 export const shortHash = (h: string) => 'TS-' + h.slice(0, 4).toUpperCase() + '-' + h.slice(4, 8).toUpperCase() + '-' + h.slice(8, 12).toUpperCase();
 
-/** Recipient side: does the pasted proof match its hash? */
-export async function verifyExport(json: string): Promise<{ ok: boolean; hash?: string; reason?: string; proof?: Proof }> {
-  try {
-    const { proof, hash } = JSON.parse(json) as { proof: Proof; hash: string };
-    if (!proof || !hash) return { ok: false, reason: 'Not a TunzaSiri proof file.' };
-    const h = await proofHash(proof);
-    return h === hash ? { ok: true, hash, proof } : { ok: false, hash: h, reason: 'The proof was changed after it was issued (hash does not match).', proof };
-  } catch { return { ok: false, reason: 'Could not read that file as JSON.' }; }
+export interface VerifyResult { ok: boolean; hash?: string; reason?: string; proof?: Proof }
+
+/** Recipient side: does a proof object match its stated hash? */
+export async function verifyProof(proof: Proof | undefined, hash: string | undefined): Promise<VerifyResult> {
+  if (!proof || !hash || !/^[0-9a-f]{64}$/.test(hash)) return { ok: false, reason: 'Not a TunzaSiri proof.' };
+  const h = await proofHash(proof);
+  return h === hash ? { ok: true, hash, proof } : { ok: false, hash: h, reason: 'The proof was changed after it was issued (it no longer matches its Proof ID).', proof };
 }
+
+/** Recipient side: a pasted proof file (JSON), a TunzaSiri link, or a bare compact code. */
+export async function verifyExport(input: string): Promise<VerifyResult> {
+  const text = input.trim();
+  if (!text) return { ok: false, reason: 'Paste a proof link or file first.' };
+  const m = text.match(/[#&?]v=([A-Za-z0-9_-]+)/);
+  if (m || /^[A-Za-z0-9_-]{40,}$/.test(text)) {
+    const d = decodeCompact(m ? m[1] : text);
+    return d ? verifyProof(d.proof, d.hash) : { ok: false, reason: 'This link is damaged or was edited, so it cannot be read.' };
+  }
+  try {
+    const { proof, hash } = JSON.parse(text) as { proof: Proof; hash: string };
+    return verifyProof(proof, hash);
+  } catch { return { ok: false, reason: 'Could not read that as a TunzaSiri proof file or link.' }; }
+}
+
+// ---- Compact, lossless proof codec for QR codes and links ------------------------------------------------
+// Drops fields the decoder can rebuild exactly (app name, requester label, claim label, claim unit), then
+// raw-deflates and base64url-encodes. sha256(canonical(decoded)) equals the original hash, so the recipient can
+// verify fully offline. The link puts it in the URL fragment (#v=...), which browsers never send to a server.
+export const MAX_COMPACT = 4096;
+const b64u = (u: Uint8Array) => btoa(String.fromCharCode(...u)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = (s: string) => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
+const BADGES: Badge[] = ['verified', 'mismatch', 'leak', 'no_figures', 'unconfirmed'];
+
+export function encodeCompact(proof: Proof, hash: string): string {
+  const c = {
+    v: proof.v, r: proof.requester.type, i: proof.issued,
+    c: proof.claims.map((x) => [x.id, x.value, x.text, BADGES.indexOf(x.badge)]),
+    n: [proof.integrity.transactions, proof.integrity.chainChecked, proof.integrity.chainBreaks],
+    s: proof.sourceCommitment, h: hash,
+  };
+  return b64u(deflateSync(strToU8(JSON.stringify(c)), { level: 9 }));
+}
+
+export function decodeCompact(code: string): { proof: Proof; hash: string } | undefined {
+  try {
+    if (!code || code.length > MAX_COMPACT || !/^[A-Za-z0-9_-]+$/.test(code)) return undefined;
+    const c = JSON.parse(strFromU8(inflateSync(unb64u(code))));
+    const preset = PRESETS.find((p) => p.id === c.r);
+    if (c.v !== 1 || !preset || !Array.isArray(c.c) || !Array.isArray(c.n) || typeof c.h !== 'string') return undefined;
+    const claims = c.c.map(([id, value, text, b]: [ClaimId, number, string, number]) => {
+      const def = CLAIMS.find((d) => d.id === id);
+      if (!def || typeof value !== 'number' || typeof text !== 'string' || !BADGES[b]) throw new Error('bad claim');
+      return { id, label: def.label, value, unit: UNIT[id], text, badge: BADGES[b] };
+    });
+    const proof: Proof = {
+      v: 1, app: 'TunzaSiri', requester: { type: preset.id, label: preset.label }, issued: String(c.i), claims,
+      integrity: { transactions: Number(c.n[0]), chainChecked: Number(c.n[1]), chainBreaks: Number(c.n[2]) },
+      sourceCommitment: String(c.s),
+    };
+    return { proof, hash: c.h };
+  } catch { return undefined; }
+}
+
+export const proofLink = (origin: string, proof: Proof, hash: string) => `${origin.replace(/\/$/, '')}/#v=${encodeCompact(proof, hash)}`;
