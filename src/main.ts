@@ -12,7 +12,7 @@ import {
 import { configured, loadFlags, cloudReady, registerProof, lookupProof, DEFAULTS, type Flags } from './lib/firebase';
 import {
   initModels, setSimulateNoNano, onDeviceStatus, downloadNano, pickClaims, pickPayload, scrubRequest, payloadHasNoFigures,
-  coverNote, coverTemplate, coverPayload, coverUsesAI, lastAIError, warmNano, onWarmChange, nanoWarmState, firstBudget, type Source, type Mode, type Lang, type CoverInput, type PickInput,
+  coverNote, coverTemplate, coverPayload, coverUsesAI, lastAIError, lastAttemptMs, diag, onDiag, currentRoute, warmNano, onWarmChange, nanoWarmState, firstBudget, type Source, type Mode, type Lang, type CoverInput, type PickInput,
 } from './lib/ai';
 import { InferenceMode } from 'firebase/ai';
 import { icon } from './ui/icons';
@@ -252,11 +252,15 @@ function toast(msg: string, kind = '') {
   setTimeout(() => t.classList.add('out'), 2800);
   setTimeout(() => t.remove(), 3200);
 }
-async function busy(btn: HTMLButtonElement, fn: () => Promise<void>) {
+/** Disable a button while its work runs. With a label, the button says what is happening ("Drafting…") instead of a bare spinner. */
+async function busy(btn: HTMLButtonElement, fn: () => Promise<void>, label?: string) {
   if (btn.disabled) return;
-  btn.disabled = true; btn.classList.add('loading'); btn.setAttribute('aria-busy', 'true');
+  const span = btn.querySelector('span');
+  const before = span?.textContent ?? '';
+  btn.disabled = true; btn.setAttribute('aria-busy', 'true');
+  if (label && span) { btn.classList.add('labelled-busy'); span.textContent = label; } else btn.classList.add('loading');
   try { await fn(); } catch (e) { console.error(e); toast('Something went wrong. Your data stayed on this device.', 'bad'); }
-  finally { btn.disabled = false; btn.classList.remove('loading'); btn.removeAttribute('aria-busy'); }
+  finally { btn.disabled = false; btn.classList.remove('loading', 'labelled-busy'); btn.removeAttribute('aria-busy'); if (label && span) span.textContent = before; }
 }
 function dialog(html: string): Promise<string> {
   const d = $<HTMLDialogElement>('#dlg');
@@ -308,7 +312,7 @@ function renderNano() {
   let html = '';
   if (nanoReady()) {
     const w = nanoWarmState();
-    const warmLine = mode === 'rules' ? '' : w === 'warming' ? ' Loading the model into memory (first run only)…' : w === 'warm' ? ' Model loaded: instant from here.' : '';
+    const warmLine = mode === 'rules' ? '' : w === 'warming' ? ' Loading the model into memory (first run only)…' : w === 'warm' ? ' Model loaded in memory.' : '';
     html = `<div class="nano-card ok">${icon('chip')}<div><b>Gemini Nano is ready on this device.</b><small>${mode === 'rules' ? 'Offline Rules: AI is switched off.' : 'Fact picking and English cover notes run privately on your device.'}${warmLine}</small></div></div>`;
   } else if (!simulatedNoNano && (nano === 'downloadable' || nano === 'downloading' || downloading)) {
     html = `<div class="nano-card">${icon('chip')}<div><b>Gemini Nano can run on this device.</b><small>One-time download of several GB (cached once by Chrome), in the background. You can build your proof right now; it switches to on-device when ready.</small>
@@ -443,11 +447,17 @@ async function build() {
     let allowRequest = true;
     if (r === InferenceMode.ONLY_IN_CLOUD && input.sendRequest && scrubRequest(req) && !cloudRequestOk) allowRequest = await confirmRequest(input);
     if (!allowRequest) input.request = '';
-    const coldNano = r !== InferenceMode.ONLY_IN_CLOUD && nanoWarmState() !== 'warm';
+    const onDevice = r !== InferenceMode.ONLY_IN_CLOUD;
+    const coldNano = onDevice && nanoWarmState() !== 'warm';
     const parsedHtml = $('#parsed').innerHTML;
-    if (coldNano) $('#parsed').innerHTML = `<span class="working"><span class="dot-spin" aria-hidden="true"></span> Choosing facts on your device… <small>the first run loads Gemini Nano, up to ${Math.round(firstBudget() / 1000)} s; after that it is instant. Built-in rules take over if it takes longer.</small></span>`;
-    const res = await pickClaims(input);
-    if (coldNano) $('#parsed').innerHTML = parsedHtml;
+    const t0 = performance.now();
+    const where = onDevice ? 'on your device' : 'with cloud assist (no figures)';
+    const sub = coldNano ? `the first run loads Gemini Nano into memory (up to ${Math.round(firstBudget() / 1000)} s). Built-in rules take over if it takes longer.` : onDevice ? 'Gemini Nano is reading the fact names. Built-in rules take over if it stalls.' : 'Built-in rules take over if the cloud is slow.';
+    $('#parsed').innerHTML = `<span class="working"><span class="dot-spin" aria-hidden="true"></span> Choosing facts ${where}… <b class="mono" id="pickProg">0 s</b><small>${sub}</small></span>`;
+    const tick = setInterval(() => { const el = document.getElementById('pickProg'); if (el && !el.dataset.words) el.textContent = `${Math.round((performance.now() - t0) / 1000)} s`; }, 500);
+    const res = await pickClaims(input, (chars) => { const el = document.getElementById('pickProg'); if (el) { el.dataset.words = '1'; el.textContent = `${Math.round((performance.now() - t0) / 1000)} s · writing (${chars} chars)`; } });
+    clearInterval(tick);
+    $('#parsed').innerHTML = parsedHtml;
     if (seq !== buildSeq) return;
     if (res) {
       picked = res.value.claims.map((c) => c.id);
@@ -459,7 +469,7 @@ async function build() {
       pickNote = lastAIError;
       // A failed cloud call may still have transmitted its payload: show it, never hide it.
       const attempted = r !== InferenceMode.ONLY_ON_DEVICE ? JSON.stringify(pickPayload(input), null, 2) : undefined;
-      ledger.push({ step: 'Choose facts', source: 'rules', ms: 0, bytes: 0, attempted, note: lastAIError ? `AI unavailable (${lastAIError}), used rules` : 'used rules' });
+      ledger.push({ step: 'Choose facts', source: 'rules', ms: lastAttemptMs, bytes: 0, attempted, note: lastAIError ? `AI unavailable (${lastAIError}), used rules` : 'used rules' });
     }
   } else {
     ledger.push({ step: 'Choose facts', source: 'rules', ms: 0, bytes: 0, note: mode === 'rules' ? 'Offline mode' : 'No on-device AI' });
@@ -643,6 +653,36 @@ function updateShare() {
 // ============================================================================================================
 // Side panels
 // ============================================================================================================
+const fmtMs = (ms: number) => (ms >= 10000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`);
+// ============================================================================================================
+// ?diag: on-device timing panel (for testing on real hardware; never shown otherwise, nothing leaves the device)
+// ============================================================================================================
+function startDiag() {
+  const box = document.createElement('aside');
+  box.id = 'diag'; box.className = 'diag'; box.setAttribute('aria-label', 'AI diagnostics');
+  document.body.append(box);
+  const chrome = (navigator.userAgent.match(/Chrome\/([\d.]+)/) || [])[1] || 'n/a';
+  const row = (k: string, v: unknown) => `<tr><th>${esc(k)}</th><td class="mono">${esc(String(v ?? ''))}</td></tr>`;
+  const text = () => [
+    `TunzaSiri diag · ${new Date().toISOString()}`, `chrome ${chrome} · mode ${mode} · route ${currentRoute() ?? 'rules'} · nano ${nano}`,
+    `LanguageModel ${diag.lm || 'LanguageModel' in self ? 'yes' : 'no'} · availability ${diag.availability || nano} · warm ${nanoWarmState()}`,
+    `warm: create ${diag.warmCreateMs} ms · first prompt ${diag.warmPromptMs} ms${diag.warmError ? ' · error ' + diag.warmError : ''} · sessions new ${diag.creates} / cloned ${diag.clones}`,
+    ...diag.calls.map((c) => `#${c.id} ${c.kind} [${c.route}] session ${c.session ?? '-'} ${c.sessionMs ?? '-'} ms · first words ${c.firstMs ?? '-'} ms · total ${c.totalMs ?? '…'} ms · ${c.chunks} chunks / ${c.chars} chars · ${c.source ?? '-'} · ${c.outcome}`),
+  ].join('\n');
+  const draw = () => {
+    box.innerHTML = `<div class="diag-head"><b>AI diagnostics</b><button class="btn ghost sm" id="diagCopy">Copy</button><button class="btn ghost sm" id="diagClose" aria-label="Close diagnostics">×</button></div>
+      <table>${row('Chrome', chrome)}${row('Mode / route', `${mode} / ${currentRoute() ?? 'rules'}`)}${row('availability()', diag.availability || nano)}${row('Warm state', nanoWarmState())}
+      ${row('Warm session create', diag.warmCreateMs + ' ms')}${row('Warm first prompt', diag.warmPromptMs + ' ms')}${diag.warmError ? row('Warm error', diag.warmError) : ''}${row('Sessions new / cloned', `${diag.creates} / ${diag.clones}`)}</table>
+      <ol class="diag-calls">${diag.calls.map((c) => `<li><b>#${c.id} ${c.kind}</b> <span class="mono">${esc(c.route)}</span><br><span class="mono">session ${c.session ?? '-'} ${c.sessionMs ?? '-'} ms · first words ${c.firstMs ?? '-'} ms · total ${c.totalMs ?? '…'} ms · ${c.chunks} chunks / ${c.chars} chars · ${c.source ?? '-'}</span><br><span class="${c.outcome === 'ok' ? 'ok' : c.outcome === 'running' ? '' : 'bad'}">${esc(c.outcome)}</span></li>`).join('') || '<li>No AI calls yet. Build or Draft note.</li>'}</ol>`;
+    $('#diagCopy').onclick = () => copy(text(), 'Diagnostics copied.');
+    $('#diagClose').onclick = () => box.remove();
+  };
+  let queued = false;
+  onDiag(() => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; if (box.isConnected) draw(); }); } });
+  onWarmChange(() => box.isConnected && draw());
+  draw();
+}
+
 function renderLedger() {
   const cloud = ledger.filter((l) => l.source === 'in_cloud');
   const dev = ledger.filter((l) => l.source === 'on_device').length;
@@ -657,7 +697,7 @@ function renderLedger() {
   $('#ledger').innerHTML = ledger.length ? `<ol class="ledger">${ledger.map((l, i) => `
     <li><span class="pill ${SRC[l.source].cls}">${icon(SRC[l.source].ic)}${SRC[l.source].short}</span>
       <span class="l-step">${esc(l.step)}</span>
-      <span class="l-meta mono">${l.source === 'rules' ? 'nothing sent' : `${l.ms} ms · ${l.source === 'in_cloud' ? fmtBytes(l.bytes) + ' sent' : '0 B left device'}`}</span>
+      <span class="l-meta mono">${l.source === 'rules' ? (l.ms ? `AI tried ${fmtMs(l.ms)} · answer not used` : 'nothing sent') : `${l.ms} ms · ${l.source === 'in_cloud' ? fmtBytes(l.bytes) + ' sent' : '0 B left device'}`}</span>
       ${l.note ? `<small class="l-note">${esc(l.note)}</small>` : ''}
       ${l.payload ? `<details><summary>Exact ${l.source === 'in_cloud' ? 'payload sent' : 'prompt data (stayed on device)'}</summary><pre class="payload" data-ledger="${i}">${esc(l.payload)}</pre></details>` : ''}
       ${l.attempted ? `<details><summary>Payload offered to cloud assist (no answer used)</summary><pre class="payload" data-ledger="${i}">${esc(l.attempted)}</pre></details>` : ''}
@@ -725,7 +765,7 @@ async function cover() {
       ledger.push({ step: 'Cover note', source: res.source, ms: res.ms, bytes: res.source === 'in_cloud' ? res.bytes : 0, payload: res.payload });
     } else {
       how = 'Vetted template';
-      ledger.push({ step: 'Cover note', source: 'rules', ms: 0, bytes: 0, attempted: r !== InferenceMode.ONLY_ON_DEVICE ? JSON.stringify(coverPayload(i), null, 2) : undefined, note: lastAIError ? `AI note not used (${lastAIError}), vetted template instead` : 'vetted template' });
+      ledger.push({ step: 'Cover note', source: 'rules', ms: lastAttemptMs, bytes: 0, attempted: r !== InferenceMode.ONLY_ON_DEVICE ? JSON.stringify(coverPayload(i), null, 2) : undefined, note: lastAIError ? `AI note not used (${lastAIError}), vetted template instead` : 'vetted template' });
     }
   } else { ledger.push({ step: 'Cover note', source: 'rules', ms: 0, bytes: 0, note: 'Vetted template. Nothing sent.' }); how = 'Vetted template'; }
   if (src === 'rules') out.textContent = coverTemplate(i);
@@ -855,7 +895,7 @@ function wire() {
   ['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, () => drop.classList.remove('over')));
   drop.addEventListener('drop', (e) => { e.preventDefault(); const f = (e as DragEvent).dataTransfer?.files?.[0]; if (f) void readPdf(f); });
   $('#build').onclick = (e) => busy(e.currentTarget as HTMLButtonElement, build);
-  $('#cover').onclick = (e) => busy(e.currentTarget as HTMLButtonElement, cover);
+  $('#cover').onclick = (e) => busy(e.currentTarget as HTMLButtonElement, cover, 'Drafting…');
   $('#copyLink').onclick = () => copy(link(), 'Link copied. Paste it anywhere.');
   $('#pdfOut').onclick = () => window.print();
   $('#jsonOut').onclick = () => proof && download(`tunzasiri-proof-${hash.slice(0, 8)}.json`, JSON.stringify({ proof, hash }, null, 2), 'application/json');
@@ -914,6 +954,7 @@ async function openShared() {
   if (cloudAI() && !nanoReady()) void cloudReady();
   // Chrome already has Nano: load it into memory in the background so the first real request is fast (no download, no network).
   onWarmChange(() => renderNano());
+  if (q0.has('diag')) startDiag();
   if (mode !== 'rules' && nanoReady()) void warmNano();
   void flagsDone.then((f) => {
     if (!explicit && ['auto', 'device', 'rules'].includes(f.mode_default)) { mode = f.mode_default as Mode; setStatus(); }
@@ -929,7 +970,7 @@ async function openShared() {
     if (q0.has('tamper')) $('#tamper').click();
     await busy($<HTMLButtonElement>('#build'), build);
     if (q0.has('seal') || q0.has('note')) await seal();
-    if (q0.has('note')) await busy($<HTMLButtonElement>('#cover'), cover);
+    if (q0.has('note')) await busy($<HTMLButtonElement>('#cover'), cover, 'Drafting…');
     return;
   }
 })();

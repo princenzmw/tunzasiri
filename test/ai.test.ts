@@ -4,7 +4,7 @@ import { SAMPLE } from '../src/lib/sample';
 import { CLAIMS, PRESETS, computeAll } from '../src/lib/proof';
 import { InferenceMode } from 'firebase/ai';
 import { resolveMode } from '../src/lib/firebase';
-import { minimizeSelection, pickPayload, pickPrompt, scrubRequest, payloadHasNoFigures, coverPayload, coverPrompt, fillCover, coverHasOwnFigures, PERIOD_TOKEN, BULLETS_TOKEN, PROOF_TOKEN, routeFor, withTimeout, sourceOf, describeAIError, coverTemplate, STREAM_STALL_MS, placeBullets, coverBullets, coverWordingProblem, coverUsesAI, firstBudget, AI_TIMEOUT_MS, COLD_BUDGET_MS } from '../src/lib/ai';
+import { minimizeSelection, pickPayload, pickPrompt, scrubRequest, payloadHasNoFigures, coverPayload, coverPrompt, fillCover, coverHasOwnFigures, PERIOD_TOKEN, BULLETS_TOKEN, PROOF_TOKEN, routeFor, withTimeout, sourceOf, describeAIError, coverTemplate, STREAM_STALL_MS, placeBullets, coverBullets, coverWordingProblem, coverUsesAI, firstBudget, AI_TIMEOUT_MS, COLD_BUDGET_MS, DEVICE_FIRST_MS, DEVICE_CAP_MS, CLOUD_CAP_MS, budgetFor, drainStream, tidyCover, normalizeTokens, previewCover, type DiagCall } from '../src/lib/ai';
 
 const txns = parseAll(SAMPLE);
 const facts = computeAll(CLAIMS.map((c) => c.id), { txns, rentKES: 18000 });
@@ -262,12 +262,109 @@ describe('wording gate for AI-written English notes', () => {
   });
 });
 
-describe('Nano cold-start budgets', () => {
-  it('the first on-device call gets a long budget; warm and cloud calls keep the 8 s limit', () => {
-    expect(COLD_BUDGET_MS).toBeGreaterThanOrEqual(20000);
+describe('Nano budgets (real integrated-GPU laptops need more than 8 s)', () => {
+  it('on-device: 45 s while Nano loads, 30 s once warm; cloud keeps 8 s', () => {
     expect(firstBudget('cold', true)).toBe(COLD_BUDGET_MS);
     expect(firstBudget('warming', true)).toBe(COLD_BUDGET_MS);
-    expect(firstBudget('warm', true)).toBe(AI_TIMEOUT_MS);
-    expect(firstBudget('cold', false)).toBe(AI_TIMEOUT_MS); // cloud
+    expect(firstBudget('warm', true)).toBe(DEVICE_FIRST_MS);
+    expect(DEVICE_FIRST_MS).toBeGreaterThanOrEqual(25000);
+    expect(firstBudget('warm', false)).toBe(AI_TIMEOUT_MS);
+    expect(budgetFor(true, 'warm')).toEqual({ first: DEVICE_FIRST_MS, stall: STREAM_STALL_MS, cap: DEVICE_CAP_MS });
+    expect(budgetFor(false, 'warm')).toEqual({ first: AI_TIMEOUT_MS, stall: STREAM_STALL_MS, cap: CLOUD_CAP_MS });
+    expect(DEVICE_CAP_MS).toBeGreaterThanOrEqual(45000);
+  });
+});
+
+describe('drainStream: timing that never discards a working stream', () => {
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const call = (): DiagCall => ({ id: 1, kind: 'cover', route: 'x', startedAt: performance.now(), chunks: 0, chars: 0, outcome: 'running' });
+  const fake = (chunks: string[], gap: number, firstDelay = 0, hangAfter = false) => async () => {
+    let i = 0;
+    const stream = { [Symbol.asyncIterator]() { return { async next() {
+      await sleep(i === 0 ? firstDelay : gap);
+      if (i < chunks.length) return { done: false, value: { text: () => chunks[i++] } };
+      if (hangAfter) await new Promise(() => {});
+      return { done: true, value: undefined };
+    }, async return() { return { done: true, value: undefined }; } }; } };
+    return { stream, response: Promise.resolve({ inferenceSource: 'on_device' }) } as any;
+  };
+  it('a slow but steady stream finishes even when its total time is far beyond the first-words budget', async () => {
+    const c = call(); const seen: string[] = [];
+    const r = await drainStream(fake(Array.from({ length: 12 }, (_, k) => `w${k} `), 40), c, { first: 100, stall: 80, cap: 5000 }, (t) => seen.push(t));
+    expect(r.text.split(' ').filter(Boolean)).toHaveLength(12);
+    expect(c.totalMs!).toBeGreaterThan(400); // 12 × 40 ms, well past the 100 ms first-words budget
+    expect(c.chunks).toBe(12); expect(c.firstMs).toBeGreaterThan(0); expect(c.outcome).toBe('ok');
+    expect(r.reported).toBe('on_device');
+  });
+  it('the stall timer resets on every chunk; a real stall is reported as such', async () => {
+    const c = call();
+    await expect(drainStream(fake(['a ', 'b '], 20, 0, true), c, { first: 200, stall: 60, cap: 5000 })).rejects.toThrow(/stalled: no new words/);
+    expect(c.chunks).toBe(2); expect(c.outcome).toMatch(/stalled/);
+  });
+  it('no first words in time: honest timeout, and nothing reaches the screen afterwards', async () => {
+    const c = call(); let shown = 0;
+    await expect(drainStream(fake(['late '], 10, 200), c, { first: 60, stall: 50, cap: 5000 }, () => shown++)).rejects.toThrow(/no words within/);
+    await sleep(250);
+    expect(shown).toBe(0);
+    expect(c.totalMs!).toBeLessThan(200);
+  });
+  it('the absolute ceiling applies only while still writing', async () => {
+    const c = call();
+    await expect(drainStream(fake(Array.from({ length: 50 }, () => 'x '), 20), c, { first: 100, stall: 100, cap: 150 })).rejects.toThrow(/still writing/);
+  });
+});
+
+describe('cover note repair and checks on real Gemini Nano output', () => {
+  const ci = { requester: 'landlord / agent', lang: 'en' as const, period: 'Sep 2026 – Nov 2026', hash: 'TS-AAAA-BBBB-CCCC', claims: [{ id: 'a', label: 'a', text: 'KES 49,000 received per month on average over 3 months', textSw: 'x' }] };
+  // Verbatim shape of what Prince's laptop produced (Chrome 158, Radeon 780M):
+  const prince = "Dear [Landlord/Agent Name],\n\nI hope you're having a good day. The summary you sent includes all the information we need to make a decision, and I appreciate your promptness.\n\n{CLAIMS_BULLETS}\n\nI can certainly verify the details with proof ID [PROOF_ID] if required. Please don't hesitate to ask if you have any questions.";
+  it('placeholders in any bracket style are mapped to our tokens', () => {
+    expect(normalizeTokens('[PROOF_ID] <PERIOD> {{CLAIMS BULLETS}} [Proof ID] {proof-id} [Claims_Bullets]')).toBe('{PROOF_ID} {PERIOD} {CLAIMS_BULLETS} {PROOF_ID} {PROOF_ID} {CLAIMS_BULLETS}');
+    expect(fillCover('Hi. Summary for [PERIOD]: [CLAIMS_BULLETS] Check [PROOF_ID].', ci)).toContain('TS-AAAA-BBBB-CCCC');
+  });
+  it('a bracketed name in the greeting becomes a polite default; bracketed sign-off names are removed', () => {
+    expect(tidyCover('Dear [Landlord/Agent Name],\nText').split('\n')[0]).toBe('Dear Sir/Madam,');
+    expect(tidyCover('Hello {NAME},\nText').split('\n')[0]).toBe('Hello,');
+    expect(tidyCover('Hello,\nText here.\n\nSincerely,\n[Your Name]')).toBe('Hello,\nText here.');
+    expect(tidyCover('Hello,\nText here.\n\nBest regards,\n<name>\n')).toBe('Hello,\nText here.');
+  });
+  it("Prince's note is rejected for the right reason (wrong perspective), never shown with [PROOF_ID] unfilled", () => {
+    const t = tidyCover(prince);
+    expect(t).not.toContain('[PROOF_ID]');
+    expect(t.startsWith('Dear Sir/Madam,')).toBe(true);
+    expect(coverWordingProblem(t)).toBe('wrong perspective');
+    const preview = previewCover(prince, ci);
+    expect(preview).not.toMatch(/\[|\]|\{|\}/);
+    expect(preview).toContain('TS-AAAA-BBBB-CCCC');
+  });
+  it('perspective: the applicant shares, the requester decides', () => {
+    const base = 'Hello, thank you for considering my application. I am sharing a verified summary of my statement for {PERIOD} so you can decide easily:\n{CLAIMS_BULLETS}\nYou can check it with proof ID {PROOF_ID}. I am happy to answer any question.';
+    expect(coverWordingProblem(base)).toBeUndefined();
+    for (const bad of ['the summary you sent', 'we need to make a decision', 'I appreciate your promptness', 'I can verify the details', 'thank you for sharing your summary', 'your application looks good'])
+      expect(coverWordingProblem(base.replace('so you can decide easily', bad)), bad).toBe('wrong perspective');
+  });
+  it('any leftover bracket placeholder fails the check', () => {
+    expect(coverWordingProblem('Hello, I am sharing my summary for {PERIOD} with you, [Landlord]. Thank you, I hope it helps you decide:\n{CLAIMS_BULLETS}\nProof {PROOF_ID}.')).toBe('unfilled placeholder');
+  });
+  it('preview while streaming never shows half-written placeholders', () => {
+    expect(previewCover('Hello,\nMy summary for [PERI', ci)).toBe('Hello,\nMy summary for');
+    expect(previewCover('Hello,\nMy summary for {PERIOD}', ci)).toContain('Sep 2026 – Nov 2026');
+  });
+});
+
+describe('vetted English template (first person, applicant to requester)', () => {
+  const mk = (requester: string) => coverTemplate({ requester, lang: 'en', period: 'Sep 2026 – Nov 2026', hash: 'TS-AAAA-BBBB-CCCC', claims: [{ id: 'a', label: 'a', text: 'KES 49,000 received per month on average over 3 months', textSw: 'x' }] });
+  it('reads as the applicant, passes our own wording gate, no placeholders, honest check wording', () => {
+    for (const r of ['landlord / agent', 'lender / sacco', 'employer / hr', 'someone else']) {
+      const t = mk(r);
+      expect(t.startsWith('Hello,\n\n')).toBe(true);
+      expect(t).toMatch(/:\n\n\u2022 KES 49,000/);
+      expect(t).toContain('Proof ID: TS-AAAA-BBBB-CCCC');
+      expect(t).toContain('nothing was changed after it was issued');
+      expect(t).not.toMatch(/\[|\]|\{|\}|authentic/i);
+      expect(coverWordingProblem(t.replace(/\u2022[^\n]*/g, '').replace(/\d/g, ''))).toBeUndefined();
+    }
+    expect(mk('landlord / agent')).toContain('Thank you for considering my rental application.');
+    expect(mk('lender / sacco')).toContain('repay the loan');
   });
 });

@@ -47,7 +47,7 @@ await downloadModel.initializeDeviceModel((p) => progressBar(p));
 - **Identical prompts for Nano and the cloud**, both figure-free, so a `PREFER_ON_DEVICE` fallback can never leak data.
 - **Cover note with placeholders:** the cloud receives `{ requester, language, placeholders: ['{PERIOD}', '{CLAIMS_BULLETS}', '{PROOF_ID}'] }` and nothing else. The device substitutes the verified facts after the reply and rejects any note with a dropped placeholder or invented figure.
 - **Honest source reporting:** the ledger shows `inferenceSource`; if the SDK doesn't report it, we label the call as cloud rather than over-claim on-device privacy.
-- **Fails safe:** 8 s AI timeout plus a 5 s stream-stall limit, HTTP 429 and App Check failures degrade silently to the rules engine, a 5 s non-blocking registry (a blocked Firebase never freezes Build or Seal), and **Offline Rules mode makes literally zero outbound network requests** (fonts are self-hosted; Firebase is never even loaded).
+- **Fails safe:** an 8 s first-words limit for the cloud (30 s on-device), a 5 s stream-stall timer reset by every chunk, aborted calls that can never leak late text onto the screen, HTTP 429 and App Check failures degrade silently to the rules engine, a 5 s non-blocking registry (a blocked Firebase never freezes Build or Seal), and **Offline Rules mode makes literally zero outbound network requests** (fonts are self-hosted; Firebase is never even loaded).
 
 ## How we built it
 - **No-framework TypeScript + Vite**, installable PWA with an offline app shell and self-hosted fonts, so it is fast on mobile data and works with no connection. No compression library is shipped: the QR/link codec uses the browser's native `CompressionStream('deflate-raw')`.
@@ -56,7 +56,7 @@ await downloadModel.initializeDeviceModel((p) => progressBar(p));
 - `verify.ts`: figure and leak checks, balance chain, canonical SHA-256 Proof ID, and a lossless compact codec (native deflate-raw + base64url, ≈400 chars, 4 KB decode cap) for QR codes and links.
 - `ai.ts`: hybrid routing, zero-figure payloads, placeholder cover notes, timeouts, minimisation guard.
 - **Firebase:** AI Logic, App Check (reCAPTCHA Enterprise), Remote Config (`cloud_model`, `prompt_version`, `mode_default`), Anonymous Auth + Firestore hash-only registry, Hosting.
-- **67 unit tests** plus a scripted browser hand-test (real clicks, typing and PDF upload on desktop and a 390×844 phone viewport) covering all three modes, network-level zero-figure checks, QR decoding, tamper detection, timeouts and offline use.
+- **78 unit tests** plus a scripted browser hand-test (real clicks, typing and PDF upload on desktop and a 390×844 phone viewport) covering all three modes, network-level zero-figure checks, QR decoding, tamper detection, timeouts and offline use.
 
 ## How it is different
 - **Spending trackers** answer *"where did my money go?"* for the account owner. TunzaSiri solves **outbound data minimization**: answering *"what is the minimum I must prove to an outside party, and how can they verify it independently?"*
@@ -77,7 +77,7 @@ I entered two projects in this hackathon, and they solve different problems for 
 
 ## Challenges we ran into
 - **Phones and low-end laptops can't run Nano in the browser.** Rather than make them wait for a model they can't use, or send their data to the cloud, we redesigned the prompts so the cloud only ever sees fact names. The figures are filled in on the device.
-- **A cold Gemini Nano is slow on its first call** (the model has to load into memory, about 10 s or more). TunzaSiri warms it in the background at page load, gives the first call up to 25 s, and falls back to the built-in rules if it takes longer. Kiswahili cover notes use hand-written wording because on-device AI Kiswahili was not reliable enough in our test.
+- **A cold Gemini Nano is slow on its first call** (the model has to load into memory, about 10 s or more). On an integrated-GPU laptop every call also needs several seconds before its first words. TunzaSiri warms one Nano session at page load and clones it for each call, allows 45 s for the first words on a cold start and 30 s once warm, never cuts off a stream that is still writing, and falls back to the built-in rules otherwise. Small-model English notes are checked for perspective, placeholders and tone, and replaced by a vetted template if they fail. Kiswahili cover notes use hand-written wording because on-device AI Kiswahili was not reliable enough in our test.
 - **A first on-device request silently starts a multi-GB download.** Auto mode therefore uses Nano only when it is already available, and the download is an explicit button with progress.
 - **Small on-device models over-select.** A deterministic `minimizeSelection` guard keeps the selection to what the requester needs.
 - **False integrity warnings.** Statement rows sharing the same minute, or listed newest-first, could break the balance chain on honest statements; ordering now uses seconds and balance continuity.
@@ -86,7 +86,7 @@ I entered two projects in this hackathon, and they solve different problems for 
 ## Accomplishments we are proud of
 - One privacy rule that holds on every device: zero figures leave the phone or laptop, verified in tests and in the browser's network log.
 - A landlord can verify a proof by scanning a QR code: no account, no app, works offline.
-- ✏️ Prince: Nano was verified on your Chrome 158.0.8127.88 (Official Build, 64-bit, Windows 11): the cover note was written on-device with 0 B sent. The first fact-picking call timed out on a cold model, which the warm-up now addresses. Re-run the Nano steps on the new build, and only then keep this line: "Verified live on Chrome 158.0.8127.88 (Windows 11) with on-device Gemini Nano, plus App Check-protected cloud assist."
+- ✏️ Prince: Nano was verified on your Chrome 158.0.8127.88 (Official Build, 64-bit, Windows 11): the cover note was written on-device with 0 B sent. On the next build, fact picking and the English note both still timed out (8 s and 12 s limits, plus a new session per call), and a late-streaming note overwrote the template on screen. Both are fixed in this build. Re-run the Nano steps (with ?diag), and only then keep this line: "Verified live on Chrome 158.0.8127.88 (Windows 11) with on-device Gemini Nano, plus App Check-protected cloud assist."
 
 ## What we learned
 Hybrid AI isn't only about where the model runs; it's about what the model needs to see. Once the cloud only needs names, the privacy promise stays the same whichever path a device can take.

@@ -41,7 +41,7 @@ The user picks **Auto Hybrid** (default), **On-Device Only** or **Offline Rules*
 
 **Recipient check.** Opening a `#v=` link (or scanning the QR) shows a full-screen card: the browser decodes the compact proof, recomputes its SHA-256 and compares it with the Proof ID inside the link (works offline), then checks the hash-only registry. A changed figure shows **Not valid**. A match shows **Unchanged since issued**, with the honest limit spelled out: this confirms the card was not edited after TunzaSiri issued it, not that Safaricom certified the underlying SMS.
 
-**Resilience.** AI calls time out after 8 s (cover note 12 s, with a 5 s stream-stall limit); HTTP 429, App Check failures and blocked networks fall back silently to rules or the template. The app learns in the background (5 s cap) whether the cloud is reachable, so Build never waits on a blocked network. Registry writes never block Build or Seal (5 s cap; the status line then reads "Registry offline (local hash verified)"). The app is an installable **PWA** that loads and builds proofs fully offline (self-hosted fonts; the PDF reader and its worker are cached lazily on first PDF open). On Android, the installed app appears in the **share sheet**, so a statement PDF can be shared straight from Files or WhatsApp.
+**Resilience.** Cloud AI calls must start answering within 8 s; on-device Gemini Nano gets 30 s for its first words (45 s while the model loads), because integrated-GPU laptops need it. Every streamed chunk resets a 5 s stall timer, so a working stream is never cut short (absolute ceiling 90 s on-device, 20 s cloud), and a timed-out call is aborted so none of its text can reach the screen. Calls clone one warm Nano session instead of starting a new one each time, and `?diag` shows per-call timings. HTTP 429, App Check failures and blocked networks fall back silently to rules or the template. The app learns in the background (5 s cap) whether the cloud is reachable, so Build never waits on a blocked network. Registry writes never block Build or Seal (5 s cap; the status line then reads "Registry offline (local hash verified)"). The app is an installable **PWA** that loads and builds proofs fully offline (self-hosted fonts; the PDF reader and its worker are cached lazily on first PDF open). On Android, the installed app appears in the **share sheet**, so a statement PDF can be shared straight from Files or WhatsApp.
 
 ## Why the AI cannot inflate figures or leak identities
 - **Code computes every number** (`src/lib/proof.ts`); each claim traces back to transaction codes.
@@ -61,7 +61,7 @@ The user picks **Auto Hybrid** (default), **On-Device Only** or **Offline Rules*
 ```bash
 npm install
 npm run dev     # Chrome with Gemini Nano enabled for the on-device path
-npm test        # 67 Vitest tests: parsers, ordering, claims, zero-figure payloads, placeholders, routing, codec, tamper
+npm test        # 78 Vitest tests: parsers, ordering, claims, zero-figure payloads, placeholders, routing, codec, tamper
 npm run build   # type check + production bundle + service worker
 ```
 Demo URL parameters (synthetic data): `/?demo`, `/?demo=lender&statement`, `/?demo=employer`, `/?demo&tamper`, `/?demo&seal`, `/?demo&note`, `/?nonano` (behave as a device without Nano), `/?mode=rules|device|auto`.

@@ -17,12 +17,20 @@ export type Source = 'on_device' | 'in_cloud' | 'rules';
 export type Mode = 'auto' | 'device' | 'rules';
 export interface AIResult<T> { value: T; source: Source; ms: number; bytes: number; payload: string }
 
+/** Cloud: time allowed for the first words. */
 export const AI_TIMEOUT_MS = 8000;
-export const COVER_TIMEOUT_MS = 12000;
-/** The very first on-device call also loads Gemini Nano into memory, which can take well over 8 s on a laptop. */
-export const COLD_BUDGET_MS = 25000;
-export const COLD_COVER_MS = 40000;
+/**
+ * On-device: time allowed for the first words once Gemini Nano is in memory. Real integrated-GPU laptops need well
+ * over 8 s to clone a session and read the prompt (Prince's Radeon 780M: an 8 s limit always fell back to rules).
+ */
+export const DEVICE_FIRST_MS = 30000;
+/** The very first on-device call may also have to load the model into memory. */
+export const COLD_BUDGET_MS = 45000;
+/** While words are arriving, a gap longer than this means the stream has stalled. Every chunk resets it. */
 export const STREAM_STALL_MS = 5000;
+/** Absolute ceilings, only ever reached while words keep flowing (no fixed total limit cuts a working stream short). */
+export const DEVICE_CAP_MS = 90000;
+export const CLOUD_CAP_MS = 20000;
 /** Build never waits longer than this for the cloud to finish its background check; it uses rules this time instead. */
 export const CLOUD_WAIT_BUILD_MS = 2000;
 const cloudError = () => new Error(cloudWhy() === 'rejected' ? 'App Check rejected this browser (403)' : cloudWhy() === 'connecting' ? 'cloud still connecting' : 'cloud unreachable');
@@ -45,9 +53,9 @@ export function describeAIError(e: unknown): string {
 }
 const why = (e: unknown) => { console.warn('[TunzaSiri AI]', e); lastAIError = describeAIError(e); };
 
-export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+export function withTimeout<T>(p: Promise<T>, ms: number, msg = `timeout after ${ms} ms`): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error(`timeout after ${ms} ms`)), ms);
+    const t = setTimeout(() => reject(new Error(msg)), ms);
     p.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
   });
 }
@@ -75,23 +83,58 @@ const pickCloudSchema = Schema.object({
   },
 });
 
-// ---- Gemini Nano warm-up ---------------------------------------------------------------------------------------
+// ---- Diagnostics (?diag) ----------------------------------------------------------------------------------------
+export interface DiagCall {
+  id: number; kind: 'pick' | 'cover'; route: string; startedAt: number;
+  /** Time to get an on-device session (clone of the warm one, or a brand-new one). */
+  sessionMs?: number; session?: 'clone' | 'new';
+  firstMs?: number; totalMs?: number; chunks: number; chars: number; outcome: string; source?: Source;
+}
+export const diag = {
+  lm: false, availability: '', warmCreateMs: 0, warmPromptMs: 0, warmError: '', creates: 0, clones: 0,
+  calls: [] as DiagCall[],
+};
+const diagSubs = new Set<() => void>();
+export const onDiag = (f: () => void) => { diagSubs.add(f); };
+const diagChanged = () => diagSubs.forEach((f) => { try { f(); } catch { /* diagnostics never break the app */ } });
+let callSeq = 0;
+let liveCall: DiagCall | undefined;
+let liveSignal: AbortSignal | undefined;
+function beginCall(kind: DiagCall['kind']): DiagCall {
+  const c: DiagCall = { id: ++callSeq, kind, route: String(routedMode ?? 'rules'), startedAt: performance.now(), chunks: 0, chars: 0, outcome: 'running' };
+  diag.calls.unshift(c); diag.calls.length = Math.min(diag.calls.length, 20);
+  liveCall = c; diagChanged();
+  return c;
+}
+function endCall(c: DiagCall, outcome?: string) {
+  if (outcome !== undefined) c.outcome = outcome;
+  c.totalMs ??= Math.round(performance.now() - c.startedAt);
+  lastAttemptMs = c.totalMs;
+  if (liveCall === c) liveCall = undefined;
+  diagChanged();
+}
+/** How long the last AI attempt ran, success or not (the ledger shows it even when rules were used). */
+export let lastAttemptMs = 0;
+
+// ---- Gemini Nano: one warm session, cloned per call --------------------------------------------------------------
 export type Warm = 'cold' | 'warming' | 'warm' | 'failed';
 let warmState: Warm = 'cold';
 let warmP: Promise<Warm> | undefined;
-let warmSession: { destroy?: () => void } | undefined;
+/** The warm base session. Never prompted directly and never destroyed: it keeps Nano in memory, calls use clones. */
+let baseSession: any;
+const BASE_OPTS: { expectedInputs: { type: 'text'; languages: string[] }[]; expectedOutputs: { type: 'text'; languages: string[] }[] } = { expectedInputs: [{ type: 'text', languages: ['en'] }], expectedOutputs: [{ type: 'text', languages: ['en'] }] };
 const warmListeners = new Set<(w: Warm) => void>();
-const setWarm = (w: Warm) => { warmState = w; warmListeners.forEach((f) => f(w)); };
+const setWarm = (w: Warm) => { warmState = w; warmListeners.forEach((f) => f(w)); diagChanged(); };
 export const nanoWarmState = () => warmState;
 export const onWarmChange = (f: (w: Warm) => void) => { warmListeners.add(f); };
 const onDeviceRoute = () => routedMode === InferenceMode.PREFER_ON_DEVICE || routedMode === InferenceMode.ONLY_ON_DEVICE;
-/** Seconds-long budget for the first on-device call, normal budget once the model is in memory. */
-export const firstBudget = (warm: Warm = warmState, onDevice = onDeviceRoute()) => (onDevice && warm !== 'warm' ? COLD_BUDGET_MS : AI_TIMEOUT_MS);
+/** Time allowed for the first words: long while Nano loads, still generous once warm (integrated GPUs), 8 s for the cloud. */
+export const firstBudget = (warm: Warm = warmState, onDevice = onDeviceRoute()) => (!onDevice ? AI_TIMEOUT_MS : warm === 'warm' ? DEVICE_FIRST_MS : COLD_BUDGET_MS);
 
 /**
  * Load Gemini Nano into memory in the background (page load, only when Chrome already has the model: no download is
- * ever triggered). A tiny first prompt runs so the first real request is already warm. Uses the browser's own API,
- * so it makes no network request and needs no Firebase.
+ * ever triggered). Creates ONE base session and runs a tiny prompt on a clone of it, so the real calls (which clone the
+ * same base) skip session start-up. Uses the browser's own API: no network request, no Firebase.
  */
 export function warmNano(): Promise<Warm> {
   const LM = (self as any).LanguageModel;
@@ -100,17 +143,102 @@ export function warmNano(): Promise<Warm> {
   setWarm('warming');
   warmP = (async (): Promise<Warm> => {
     try {
-      if ((await LM.availability()) !== 'available') throw new Error('not available');
-      const opts = { expectedInputs: [{ type: 'text', languages: ['en'] }], expectedOutputs: [{ type: 'text', languages: ['en'] }] };
-      const session = await LM.create(opts).catch(() => LM.create());
-      warmSession = session;
-      await withTimeout(session.prompt('Reply with the single word: ok'), 90000);
+      diag.lm = true;
+      diag.availability = await LM.availability(BASE_OPTS).catch(() => LM.availability());
+      if (diag.availability !== 'available') throw new Error('availability: ' + diag.availability);
+      let t = performance.now();
+      if (!baseSession) { baseSession = await LM.create(BASE_OPTS).catch(() => LM.create()); diag.creates++; }
+      diag.warmCreateMs = Math.round(performance.now() - t); diagChanged();
+      t = performance.now();
+      const probe = typeof baseSession.clone === 'function' ? await baseSession.clone() : baseSession;
+      if (probe !== baseSession) diag.clones++;
+      await withTimeout(probe.prompt('Reply with the single word: ok'), 120000, 'timeout: warm-up prompt over 120 s');
+      if (probe !== baseSession) probe.destroy?.();
+      diag.warmPromptMs = Math.round(performance.now() - t);
       setWarm('warm'); return 'warm';
-    } catch (e) { console.warn('[TunzaSiri] Nano warm-up skipped', e); warmP = undefined; setWarm('failed'); return 'failed'; }
+    } catch (e) { console.warn('[TunzaSiri] Nano warm-up skipped', e); diag.warmError = String((e as any)?.message ?? e).slice(0, 160); warmP = undefined; setWarm('failed'); return 'failed'; }
   })();
   return warmP;
 }
-void warmSession;
+
+/** Wraps a Chrome session so every prompt carries the current call's abort signal (a timed-out call really stops). */
+function wrapSession(s: any): any {
+  return {
+    prompt: (input: unknown, opts?: object) => s.prompt(input, { ...opts, signal: liveSignal }),
+    promptStreaming: (input: unknown, opts?: object) => s.promptStreaming(input, { ...opts, signal: liveSignal }),
+    destroy: () => { try { s.destroy?.(); } catch { /* already gone */ } },
+    measureInputUsage: (...a: unknown[]) => s.measureInputUsage?.(...a),
+    get inputUsage() { return s.inputUsage; }, get inputQuota() { return s.inputQuota; },
+  };
+}
+/**
+ * Session source handed to Firebase AI Logic's on-device adapter. The SDK asks for a fresh session per call (and
+ * destroys the previous one); we hand it a clone of the warm base session instead of paying LanguageModel.create()
+ * again, and time it for the diagnostics panel. Falls back to create() if cloning is not possible.
+ */
+const sessionProvider = {
+  availability: (o?: unknown) => (self as any).LanguageModel.availability(o),
+  params: () => (self as any).LanguageModel.params?.(),
+  async create(o?: unknown) {
+    const LM = (self as any).LanguageModel;
+    const c = liveCall; const t = performance.now();
+    let s: any; let how: 'clone' | 'new' = 'clone';
+    if (baseSession && typeof baseSession.clone === 'function') { try { s = await baseSession.clone({ signal: liveSignal }); diag.clones++; } catch { s = undefined; } }
+    if (!s) { how = 'new'; s = await LM.create(o ?? BASE_OPTS).catch(() => LM.create()); diag.creates++; }
+    if (c) { c.sessionMs = Math.round(performance.now() - t); c.session = how; diagChanged(); }
+    return wrapSession(s);
+  },
+};
+/** Point a model's on-device adapter at the shared warm session (no-op if the SDK has no on-device adapter). */
+function useWarmSessions(m: GenerativeModel) {
+  const a = (m as any).chromeAdapter;
+  if (a && typeof a === 'object' && 'languageModelProvider' in a) a.languageModelProvider = sessionProvider;
+}
+
+/**
+ * Run one streamed request with honest timing: a first-words budget, a stall timer reset by every chunk, and an
+ * absolute ceiling that is only reached while words keep flowing. On timeout the request is aborted and its stream
+ * cancelled, so no late text can ever reach the screen after a fallback.
+ */
+export interface Budget { first: number; stall: number; cap: number }
+export const budgetFor = (onDevice = onDeviceRoute(), warm: Warm = warmState): Budget =>
+  onDevice ? { first: firstBudget(warm, true), stall: STREAM_STALL_MS, cap: DEVICE_CAP_MS } : { first: AI_TIMEOUT_MS, stall: STREAM_STALL_MS, cap: CLOUD_CAP_MS };
+
+interface StreamResult { stream: AsyncIterable<{ text(): string }>; response: Promise<{ inferenceSource?: unknown }> }
+export async function drainStream(start: () => Promise<StreamResult>, c: DiagCall, b: Budget, onText?: (raw: string) => void): Promise<{ text: string; reported: unknown }> {
+  const ac = new AbortController(); liveSignal = ac.signal;
+  const t0 = c.startedAt;
+  let it: AsyncIterator<{ text(): string }> | undefined;
+  let text = '';
+  const s = (ms: number) => Math.round(ms / 1000);
+  try {
+    const res = await withTimeout(start(), Math.max(50, b.first - (performance.now() - t0)), `timeout: no words within ${s(b.first)} s`);
+    it = res.stream[Symbol.asyncIterator]();
+    for (;;) {
+      const el = performance.now() - t0;
+      if (el >= b.cap) throw new Error(`timeout: still writing after ${s(b.cap)} s`);
+      const first = c.chunks === 0;
+      const wait = first ? Math.max(50, b.first - el) : Math.min(b.stall, Math.max(50, b.cap - el));
+      const step = await withTimeout(it.next(), wait, first ? `timeout: no words within ${s(b.first)} s` : `stalled: no new words for ${s(wait)} s`);
+      if (step.done) break;
+      const piece = step.value?.text?.() ?? '';
+      if (first) c.firstMs = Math.round(performance.now() - t0);
+      c.chunks++; c.chars += piece.length; text += piece;
+      onText?.(text); diagChanged();
+    }
+    const r = await withTimeout(res.response, Math.max(b.stall, 2000), 'stalled: response did not close');
+    c.outcome = 'ok';
+    return { text, reported: r?.inferenceSource };
+  } catch (e) {
+    c.outcome = String((e as any)?.message ?? e).slice(0, 160);
+    try { ac.abort(); } catch { /* ignore */ }
+    try { void it?.return?.(); } catch { /* ignore */ }
+    throw e;
+  } finally {
+    if (liveSignal === ac.signal) liveSignal = undefined;
+    c.totalMs = Math.round(performance.now() - t0);
+  }
+}
 
 let simulateNoNano = false;
 /** Demo aid (?nonano): behave like a device without Gemini Nano. */
@@ -135,10 +263,11 @@ export function initModels(flags: Flags, mode: Mode, nano: string): InferenceMod
   const ai = getAI(app, { backend: new GoogleAIBackend() });
   pickerModel = getGenerativeModel(ai, {
     mode: routedMode,
-    onDeviceParams: { promptOptions: { responseConstraint: pickSchema } },
+    onDeviceParams: { createOptions: BASE_OPTS, promptOptions: { responseConstraint: pickSchema } },
     inCloudParams: { model: flags.cloud_model, generationConfig: { temperature: 0.1, responseMimeType: 'application/json', responseSchema: pickCloudSchema } },
   });
-  coverModel = getGenerativeModel(ai, { mode: routedMode, inCloudParams: { model: flags.cloud_model, generationConfig: { temperature: 0.4 } } });
+  coverModel = getGenerativeModel(ai, { mode: routedMode, onDeviceParams: { createOptions: BASE_OPTS }, inCloudParams: { model: flags.cloud_model, generationConfig: { temperature: 0.4 } } });
+  useWarmSessions(pickerModel); useWarmSessions(coverModel);
   return routedMode;
 }
 export const currentRoute = () => routedMode;
@@ -256,44 +385,45 @@ export function minimizeSelection(
 const cleanText = (s: string) => (extractNumbers(s).length ? '' : String(s).replace(/[<>]/g, '').trim().slice(0, 140));
 
 export function pickPrompt(p: ReturnType<typeof pickPayload>): string {
-  return `You help a person in Kenya share the MINIMUM financial facts a requester legitimately needs, instead of a full mobile-money statement.
-You only see the NAMES of facts. You never see amounts. Do not write any numbers.
+  // Kept short on purpose: Gemini Nano reads every token on the device, and a short prompt plus a short JSON answer
+  // is what keeps fact picking fast on integrated-GPU laptops.
+  return `Pick the MINIMUM facts this requester needs instead of a full mobile-money statement. You see fact names only, never amounts. Write no numbers.
 Requester: ${p.requester}
-What they asked for: ${p.request || '(not specified)'}
-Typical facts for this requester: ${p.typical.join(', ') || 'period, avg_income'}
-Available facts (id: name, meaning):
-${p.availableFacts.map((f) => `- ${f.id}: ${f.label}, ${f.describe}`).join('\n')}
-
-Rules:
-1. Data minimisation is the core rule. Start from the typical list. Add a fact ONLY if "What they asked for" clearly needs it. Never pick everything.
-2. Always include "period".
-3. For each picked fact, give a very short reason (max 8 words, no numbers) why this requester needs it.
-4. In "withheld", list exactly 3 things you deliberately left out, 1 to 3 words each (e.g. "loan repayments", "who you pay").
-Return compact JSON only.`;
+Request: ${p.request || '(none)'}
+Typical: ${p.typical.join(', ') || 'period, avg_income'}
+Facts:
+${p.availableFacts.map((f) => `${f.id}: ${f.label} (${f.describe})`).join('\n')}
+Rules: start from Typical; add a fact only if Request clearly needs it; always include period; never pick everything.
+Each reason: max 6 words. withheld: exactly 3 items left out, 1-3 words each.
+JSON only.`;
 }
 
 /** Choose the facts this requester needs. Sentences are NOT written by the model: the device uses deterministic wording. */
-export async function pickClaims(i: PickInput): Promise<AIResult<Pick> | undefined> {
-  lastAIError = '';
+export async function pickClaims(i: PickInput, onProgress?: (chars: number) => void): Promise<AIResult<Pick> | undefined> {
+  lastAIError = ''; lastAttemptMs = 0;
   if (!pickerModel || !i.facts.length) return undefined;
   const payload = pickPayload(i);
   const prompt = pickPrompt(payload);
-  const t0 = performance.now();
+  const c = beginCall('pick');
   try {
     if (routedMode === InferenceMode.ONLY_IN_CLOUD && !(await cloudReady(CLOUD_WAIT_BUILD_MS))) throw cloudError();
-    // First on-device call: the model may still be loading (warm-up). Wait for it inside the cold budget, then run the call.
-    const budget = firstBudget();
-    if (onDeviceRoute() && warmState === 'warming' && warmP) await withTimeout(warmP, budget).catch(() => undefined);
-    const left = Math.max(3000, budget - (performance.now() - t0));
-    const res = await withTimeout(pickerModel.generateContent(prompt), left);
-    const parsed = JSON.parse(res.response.text()) as { claims?: { id: ClaimId; reason?: string }[]; withheld?: string[] };
-    const raw = (parsed.claims ?? []).map((c) => ({ id: c.id, sentence: '', reason: cleanText(c.reason ?? '') }));
+    const b = budgetFor();
+    // First on-device call: the model may still be loading (warm-up). That wait counts inside the same first-words budget.
+    if (onDeviceRoute() && warmState === 'warming' && warmP) await withTimeout(warmP, b.first).catch(() => undefined);
+    const model = pickerModel;
+    const { text, reported } = await drainStream(() => model.generateContentStream(prompt) as unknown as Promise<StreamResult>, c, budgetFor(), (t) => onProgress?.(t.length));
+    const parsed = JSON.parse(text) as { claims?: { id: ClaimId; reason?: string }[]; withheld?: string[] };
+    const raw = (parsed.claims ?? []).map((x) => ({ id: x.id, sentence: '', reason: cleanText(x.reason ?? '') }));
     const minimized = minimizeSelection(raw, i.typical, i.request, i.facts, (parsed.withheld ?? []).map(cleanText).filter(Boolean));
-    if (!minimized.claims.length) return undefined;
-    const source = sourceOf(res.response.inferenceSource);
+    if (!minimized.claims.length) throw new Error('model picked no known fact');
+    const source = sourceOf(reported);
+    c.source = source;
     if (source === 'on_device') setWarm('warm');
-    return { value: minimized, source, ms: Math.round(performance.now() - t0), bytes: new TextEncoder().encode(prompt).length, payload: JSON.stringify(payload, null, 2) };
-  } catch (e) { why(e); return undefined; }
+    endCall(c, 'ok');
+    return { value: minimized, source, ms: c.totalMs ?? 0, bytes: new TextEncoder().encode(prompt).length, payload: JSON.stringify(payload, null, 2) };
+  } catch (e) {
+    endCall(c, e instanceof SyntaxError ? 'unreadable JSON from the model' : String((e as any)?.message ?? e).slice(0, 160)); why(e); return undefined;
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -315,14 +445,14 @@ export function coverPayload(i: CoverInput) {
 }
 
 export function coverPrompt(p: ReturnType<typeof coverPayload>): string {
-  return `Write a short, warm, polite message in ${p.language} (60 to 90 words), written by an applicant to their ${p.requester}. Write as the applicant ("I"); do not mention any country or say where you are writing from.
-They were asked for a full mobile-money statement. Instead they share a verified summary covering ${PERIOD_TOKEN}.
+  return `You are an applicant writing to your ${p.requester}. They asked YOU for your full mobile-money statement. Instead, you are sending them a verified summary covering ${PERIOD_TOKEN}.
+Write a short, warm, polite message in ${p.language} (60 to 90 words) in the first person ("I"). You are the one sharing; they are the one deciding. Do not mention any country.
 Use exactly this layout:
-Line 1: a greeting.
+Line 1: exactly "Hello," (no names).
 Then one or two sentences saying the summary has what is needed to decide.
 Then a sentence ending with a colon, followed by ${BULLETS_TOKEN} alone on the next line (the app replaces it with the verified facts).
 Then one sentence saying it can be checked with proof ID ${PROOF_TOKEN}, and an offer to answer any question.
-Do NOT write any digits or amounts yourself. No names, no [brackets], no markdown, no sign-off name. Keep every {TOKEN} exactly as written. Plain, natural ${p.language}.`;
+Do NOT write any digits or amounts yourself. No names, no [brackets], no markdown, no sign-off or name at the end. Keep every {TOKEN} exactly as written, with curly braces. Plain, natural ${p.language}.`;
 }
 
 /** Bullet block: always our own lines, never model-written. */
@@ -345,8 +475,41 @@ export function placeBullets(raw: string, bullets: string): string {
   return (before ? before + '\n\n' : '') + bullets + (after ? '\n\n' + after : '');
 }
 
+/**
+ * Small models often write the placeholders in their own style: [PROOF_ID], <PERIOD>, {{CLAIMS BULLETS}}, [Proof ID].
+ * Map every recognisable variant to the exact token so the device can fill it.
+ */
+const TOKEN_ALIASES: [RegExp, string][] = [
+  [/[[{<]{1,2}\s*(?:statement[\s_-]*)?period\s*[\]}>]{1,2}/gi, PERIOD_TOKEN],
+  [/[[{<]{1,2}\s*(?:verified[\s_-]*)?(?:claims?|facts?)[\s_-]*(?:bullets?|list)\s*[\]}>]{1,2}/gi, BULLETS_TOKEN],
+  [/[[{<]{1,2}\s*proof[\s_-]*id\s*[\]}>]{1,2}/gi, PROOF_TOKEN],
+];
+export function normalizeTokens(raw: string): string {
+  return TOKEN_ALIASES.reduce((t, [re, tok]) => t.replace(re, tok), raw);
+}
+/** Any bracketed placeholder that is not one of our three tokens, e.g. [Landlord/Agent Name], {NAME}, <your name>. */
+const STRAY_PLACEHOLDER = /\[[^\]\n]{1,60}\]|\{(?!PERIOD\}|CLAIMS_BULLETS\}|PROOF_ID\})[^}\n]{1,60}\}|<[^>\n]{1,60}>/;
+const SIGN_OFF = /^(sincerely|yours (sincerely|faithfully|truly)|(best|kind|warm|warmest)( regards)?|regards|best wishes|respectfully|thank you|thanks)[,.!]?$/i;
+
+/**
+ * Repair what a small model commonly gets wrong, before any check runs:
+ * placeholder style, a bracketed name in the greeting ("Dear [Landlord Name]," becomes "Dear Sir/Madam,"),
+ * and a bracketed sign-off name at the end (removed with its dangling "Sincerely,").
+ */
+export function tidyCover(raw: string): string {
+  const lines = normalizeTokens(raw).replace(/\r/g, '').split('\n');
+  const g = lines.findIndex((l) => l.trim());
+  if (g >= 0 && STRAY_PLACEHOLDER.test(lines[g]) && /^\s*(dear|hello|hi|good (morning|afternoon|day)|greetings)\b/i.test(lines[g]) && lines[g].length < 80) {
+    lines[g] = /^\s*dear\b/i.test(lines[g]) ? 'Dear Sir/Madam,' : 'Hello,';
+  }
+  while (lines.length && (!lines[lines.length - 1].trim() || new RegExp(`^\\s*(?:${STRAY_PLACEHOLDER.source})\\s*$`).test(lines[lines.length - 1]))) lines.pop();
+  while (lines.length && SIGN_OFF.test(lines[lines.length - 1].trim()) && lines.length > 3) lines.pop();
+  return lines.join('\n').trim();
+}
+
 /** Replace placeholders with verified text on the device. Returns undefined if one is missing (then the template is used). */
 export function fillCover(raw: string, i: CoverInput, partial = false): string | undefined {
+  raw = normalizeTokens(raw);
   if (!partial && !TOKENS.every((t) => raw.includes(t))) return undefined;
   let t = raw.includes(BULLETS_TOKEN) ? placeBullets(raw, coverBullets(i)) : raw;
   t = t.split(PERIOD_TOKEN).join(i.period).split(PROOF_TOKEN).join(i.hash);
@@ -355,21 +518,32 @@ export function fillCover(raw: string, i: CoverInput, partial = false): string |
 
 /** Model text must contain no figures of its own (tokens removed first). */
 export function coverHasOwnFigures(raw: string): boolean {
-  return extractNumbers(raw.replace(/\{[A-Z_]+\}/g, '')).some((x) => x.n >= 10 || x.pct);
+  return extractNumbers(normalizeTokens(raw).replace(/\{[A-Z_]+\}/g, '')).some((x) => x.n >= 10 || x.pct);
 }
+
+/** What the screen shows while a note streams in: tokens filled, unfinished or unknown placeholders never shown. */
+export function previewCover(raw: string, i: CoverInput): string {
+  const t = fillCover(tidyCover(raw), i, true) ?? '';
+  return t.replace(new RegExp(STRAY_PLACEHOLDER.source, 'g'), '\u2026').replace(/[[{<][^\]}>\n]*$/, '').trimEnd();
+}
+
+/** Lines a cover note must never contain: the applicant is the one sharing, the requester is the one deciding. */
+const WRONG_SIDE = /\b(you (have |had )?(sent|provided|shared|submitted|forwarded)|the (summary|statement|documents?|information) you|we (need|have|will|would|are|can)|our (decision|team|records|review)|make (a|our|the) decision|your (promptness|application|summary|submission|documents)|i (can|will|would|shall) (certainly |gladly |happily |now )?(verify|review|assess|check|process) (the|your|this)|thank you for (sharing|sending|providing|submitting|your summary)|we look forward)\b/i;
 
 const STOP = new Set(('the a an and or but to of in on for with at by from as is are was were be been it this that these those i me my we our you your ' +
   'so if not no can will would could should may might do does did have has had than then there here also very more most about into over under up out ' +
   'which who whom what when where how all any each some such only just thank thanks please kindly hope').split(' '));
 const POLITE = /\b(thank|thanks|please|kindly|appreciate|happy|glad|pleased|hope|grateful)\b/i;
-const BOILERPLATE = /(as an ai|language model|here is|here's|here are|sure[,!]|certainly[,!]|of course[,!]|\[|\]|\*\*|^#|```)/i;
+const BOILERPLATE = /(as an ai|language model|here is|here's|here are|sure[,!]|certainly[,!]|of course[,!]|\*\*|^#|```)/i;
 
 /**
  * Wording gate for AI-written English notes. Returns the reason the text is not good enough, or undefined if it passes.
  * (Kiswahili never goes through AI: see coverUsesAI.) Checks the model's own words only; tokens are removed first.
  */
 export function coverWordingProblem(raw: string): string | undefined {
-  const t = raw.replace(/\{[A-Z_]+\}/g, ' ').trim();
+  const t = normalizeTokens(raw).replace(/\{(PERIOD|CLAIMS_BULLETS|PROOF_ID)\}/g, ' ').trim();
+  if (/[[\]{}<>]/.test(t)) return 'unfilled placeholder';
+  if (WRONG_SIDE.test(t)) return 'wrong perspective';
   if (/[^\x20-\x7E\n\u2018\u2019\u201C\u201D\u2013\u2014\u2022]/.test(t)) return 'unexpected characters';
   if (BOILERPLATE.test(t)) return 'chat boilerplate';
   const words = t.toLowerCase().match(/[a-z']+/g) ?? [];
@@ -388,55 +562,46 @@ export function coverWordingProblem(raw: string): string | undefined {
 export const coverUsesAI = (lang: Lang) => lang === 'en';
 
 export async function coverNote(i: CoverInput, onText: (filled: string) => void): Promise<AIResult<string> | undefined> {
-  lastAIError = '';
+  lastAIError = ''; lastAttemptMs = 0;
   if (!coverUsesAI(i.lang)) { lastAIError = 'Kiswahili notes use vetted wording'; return undefined; }
   if (!coverModel) return undefined;
   const payload = coverPayload(i);
   const prompt = coverPrompt(payload);
-  const t0 = performance.now();
-  let raw = '';
+  const c = beginCall('cover');
   try {
     if (routedMode === InferenceMode.ONLY_IN_CLOUD && !(await cloudReady())) throw cloudError();
-    const cold = firstBudget() > AI_TIMEOUT_MS;
-    if (onDeviceRoute() && warmState === 'warming' && warmP) await withTimeout(warmP, COLD_BUDGET_MS).catch(() => undefined);
-    await withTimeout((async () => {
-      const res = await withTimeout(coverModel!.generateContentStream(prompt), cold ? COLD_BUDGET_MS : AI_TIMEOUT_MS);
-      const it = res.stream[Symbol.asyncIterator]();
-      let first = true;
-      for (;;) {
-        // The first chunk may need the cold budget; after that, a stream silent for 5 s is stalled.
-        const wait = first && cold ? COLD_BUDGET_MS : first ? AI_TIMEOUT_MS : STREAM_STALL_MS;
-        const n = await withTimeout(it.next(), wait).catch((e) => { throw /^timeout/.test(String(e?.message)) ? new Error(first ? 'timeout: no first words' : 'stalled: no data for 5 s') : e; });
-        if (n.done) break;
-        first = false;
-        raw += n.value.text(); onText(fillCover(raw, i, true) ?? raw);
-      }
-      const r = await res.response;
-      (coverNote as any)._src = String(r.inferenceSource ?? '').toLowerCase();
-    })(), cold ? COLD_COVER_MS : COVER_TIMEOUT_MS);
+    const b = budgetFor();
+    if (onDeviceRoute() && warmState === 'warming' && warmP) await withTimeout(warmP, b.first).catch(() => undefined);
+    const model = coverModel;
+    // onText only runs inside the stream loop: once a call fails or times out, nothing it produced reaches the screen.
+    const { text, reported } = await drainStream(() => model.generateContentStream(prompt) as unknown as Promise<StreamResult>, c, budgetFor(), (t) => onText(previewCover(t, i)));
+    const raw = tidyCover(text);
     if (coverHasOwnFigures(raw)) throw new Error('model wrote its own figures');
     const bad = coverWordingProblem(raw);
     if (bad) throw new Error('wording check failed: ' + bad);
     const filled = fillCover(raw, i);
     if (!filled) throw new Error('placeholder missing');
-    const source = sourceOf((coverNote as any)._src);
+    if (STRAY_PLACEHOLDER.test(filled)) throw new Error('wording check failed: unfilled placeholder');
+    const source = sourceOf(reported);
+    c.source = source;
     if (source === 'on_device') setWarm('warm');
-    return { value: filled, source, ms: Math.round(performance.now() - t0), bytes: new TextEncoder().encode(prompt).length, payload: JSON.stringify(payload, null, 2) };
-  } catch (e) { why(e); return undefined; }
+    endCall(c, 'ok');
+    return { value: filled, source, ms: c.totalMs ?? 0, bytes: new TextEncoder().encode(prompt).length, payload: JSON.stringify(payload, null, 2) };
+  } catch (e) { endCall(c, String((e as any)?.message ?? e).slice(0, 160)); why(e); return undefined; }
 }
 
 /** Rules fallback and the default for Kiswahili: hand-written, vetted wording; only verified facts are inserted. */
-export const COVER_CLOSING: Record<string, { en: string; sw: string }> = {
-  'landlord / agent': { en: "I hope this shows that I can pay the rent reliably.", sw: 'Ninatumaini muhtasari huu unatosha kukuonyesha uwezo wangu wa kulipa kodi.' },
-  'lender / sacco': { en: 'I hope this is enough to assess my ability to repay a loan.', sw: 'Ninatumaini muhtasari huu unatosha kutathmini uwezo wangu wa kulipa mkopo.' },
-  'employer / hr': { en: 'I hope this is enough to confirm my current income.', sw: 'Ninatumaini muhtasari huu unatosha kuthibitisha kipato changu cha sasa.' },
+export const COVER_CLOSING: Record<string, { en: string; sw: string; open: string }> = {
+  'landlord / agent': { open: 'Thank you for considering my rental application.', en: 'I hope this shows that I can pay the rent reliably.', sw: 'Ninatumaini muhtasari huu unatosha kukuonyesha uwezo wangu wa kulipa kodi.' },
+  'lender / sacco': { open: 'Thank you for considering my loan application.', en: 'I hope this is enough to assess my ability to repay the loan.', sw: 'Ninatumaini muhtasari huu unatosha kutathmini uwezo wangu wa kulipa mkopo.' },
+  'employer / hr': { open: 'Thank you for considering my application.', en: 'I hope this is enough to confirm my current income.', sw: 'Ninatumaini muhtasari huu unatosha kuthibitisha kipato changu cha sasa.' },
 };
-const closingFor = (i: CoverInput) => COVER_CLOSING[i.requester.toLowerCase()] ?? { en: 'I hope this is enough to answer your request.', sw: 'Ninatumaini muhtasari huu unatosha kujibu ombi lako.' };
+const closingFor = (i: CoverInput) => COVER_CLOSING[i.requester.toLowerCase()] ?? { open: 'Thank you for getting in touch.', en: 'I hope this answers your request.', sw: 'Ninatumaini muhtasari huu unatosha kujibu ombi lako.' };
 
 export function coverTemplate(i: CoverInput): string {
   const bullets = coverBullets(i);
   const c = closingFor(i);
   return i.lang === 'sw'
     ? `Habari,\n\nAsante kwa ombi lako la taarifa yangu ya M-Pesa. Ili kulinda faragha ya watu ninaofanya nao miamala, nimeandaa muhtasari uliothibitishwa wa kipindi cha ${i.period}, wenye taarifa unazohitaji tu:\n\n${bullets}\n\n${c.sw} Unaweza kuthibitisha muhtasari huu mwenyewe kupitia kiungo au msimbo wa QR wa TunzaSiri (Proof ID: ${i.hash}); uthibitisho hufanyika kwenye kifaa chako. Ukihitaji ufafanuzi wowote, niko tayari kukujibu.\n\nAsante kwa muda wako.`
-    : `Hello,\n\nThank you for asking for my M-Pesa statement. To protect the privacy of the people I transact with, I'm sharing a verified summary covering ${i.period}, with only the facts you need:\n\n${bullets}\n\n${c.en} You can check this summary yourself with the TunzaSiri link or QR code (Proof ID: ${i.hash}); the check runs on your own device. If you need anything specific, I'm happy to answer.\n\nThank you for your time.`;
+    : `Hello,\n\n${c.open} Rather than my full M-Pesa statement, I am sharing a verified summary covering ${i.period}. It includes only the facts you need, and keeps the details of the people I transact with private:\n\n${bullets}\n\n${c.en} You can check the summary yourself with the TunzaSiri link or QR code (Proof ID: ${i.hash}). The check runs on your own device and confirms that nothing was changed after it was issued. If you need anything else, I am happy to help.\n\nThank you for your time.`;
 }
