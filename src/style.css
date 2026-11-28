@@ -92,7 +92,7 @@ main { max-width: 1180px; margin: 0 auto; padding: clamp(20px, 4vw, 44px) clamp(
 
 /* ---------- hero ---------- */
 .hero { display: grid; grid-template-columns: 1.25fr 1fr; gap: clamp(24px, 4vw, 56px); align-items: center; margin-bottom: clamp(28px, 4vw, 48px); animation: rise .6s cubic-bezier(.2,.7,.2,1) both; }
-.hero h1 { font-family: var(--display); font-weight: 560; font-size: clamp(2.2rem, 5.2vw, 3.9rem); line-height: 1.02; letter-spacing: -0.025em; margin: 12px 0 16px; font-variation-settings: 'opsz' 144, 'SOFT' 30; }
+.hero h1 { font-family: var(--display); font-weight: 560; font-size: clamp(2.2rem, 5.2vw, 3.9rem); line-height: 1.02; letter-spacing: -0.025em; margin: 12px 0 16px; font-variation-settings: 'opsz' 144; }
 .hero h1 em { font-style: italic; color: var(--brand); font-weight: 480; }
 .lede { font-size: clamp(1rem, 1.6vw, 1.1rem); color: var(--ink2); max-width: 60ch; }
 .trust { list-style: none; padding: 0; margin: 22px 0 0; display: grid; gap: 12px; }
