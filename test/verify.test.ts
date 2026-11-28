@@ -159,3 +159,16 @@ describe('compact proof codec for QR codes and links', () => {
     expect((await verifyExport('#v=' + code.slice(0, 30) + 'Q' + code.slice(31))).ok).toBe(false);
   });
 });
+
+describe('fact ticks', () => {
+  it('adding or removing a fact changes the Proof ID, and restoring it restores the ID', async () => {
+    const { proofHash } = await import('../src/lib/verify');
+    const base = { v: 1 as const, app: 'TunzaSiri' as const, requester: { type: 'landlord' as const, label: 'Landlord / agent' }, issued: '2026-11-28',
+      claims: [{ id: 'period', label: 'Statement period', value: 3, unit: 'months', text: 'Sep 2026 – Nov 2026', badge: 'verified' as const }],
+      integrity: { transactions: 10, chainChecked: 9, chainBreaks: 0 }, sourceCommitment: 'x' };
+    const extra = { ...base, claims: [...base.claims, { id: 'avg_income', label: 'Average monthly income', value: 49000, unit: 'KES', text: 'KES 49,000', badge: 'verified' as const }] };
+    const h1 = await proofHash(base), h2 = await proofHash(extra), h3 = await proofHash({ ...extra, claims: extra.claims.slice(0, 1) });
+    expect(h2).not.toBe(h1);
+    expect(h3).toBe(h1);
+  });
+});

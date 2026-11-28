@@ -41,7 +41,8 @@ code { font-family: var(--mono); font-size: 0.88em; background: var(--surface2);
 .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 [hidden] { display: none !important; }
-:focus-visible { outline: none; box-shadow: var(--focus); border-radius: 10px; }
+:focus-visible { outline: none; box-shadow: var(--focus) !important; }
+.btn:focus-visible, .chip:focus-visible, .preset:focus-visible, .seg-btn:focus-visible, .icon-btn:focus-visible, .brand:focus-visible { transition: none; }
 .skip { position: absolute; left: 12px; top: -60px; z-index: 50; background: var(--brand); color: var(--brand-ink); padding: 10px 16px; border-radius: 10px; font-weight: 600; }
 .skip:focus { top: 12px; }
 .ic { width: 20px; height: 20px; flex: none; }
@@ -63,6 +64,14 @@ code { font-family: var(--mono); font-size: 0.88em; background: var(--surface2);
 .brand-text small { color: var(--muted); font-size: 0.78rem; }
 .top-right { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .status { min-width: 0; display: flex; }
+.pill .short { display: none; }
+.more-wrap { list-style: none; border-bottom: 0 !important; }
+.more { margin-top: 6px; border: 1px dashed var(--line2); border-radius: 12px; background: color-mix(in oklab, var(--surface) 70%, transparent); }
+.more > summary { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 14px; cursor: pointer; font-weight: 600; font-size: .9rem; color: var(--ink2); list-style: none; }
+.more > summary::-webkit-details-marker { display: none; }
+.more > summary small { margin-left: auto; color: var(--muted); font-weight: 500; }
+.more > summary .ic { width: 18px; height: 18px; color: var(--brand); }
+.more > .facts { margin: 0; padding: 0 12px 4px; border-top: 1px dashed var(--line2); }
 .status .pill { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .brand { flex: none; }
 .icon-btn { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; transition: background .2s, transform .2s; }
@@ -359,6 +368,7 @@ dialog[open] { animation: pop .25s cubic-bezier(.2,.8,.2,1.1); }
   .share-actions .btns .btn { flex: 1 1 calc(50% - 8px); }
   .brand-text small { display: none; }
   .status .pill { max-width: calc(100vw - 200px); }
+  .pill .long { display: none; } .pill .short { display: inline; }
   .proof-card-wrap { padding: 12px; }
   .proof-card-wrap .section-head { padding: 6px 6px 0; }
   .fact > label, .r-facts .fact { flex-wrap: wrap; }

@@ -53,7 +53,8 @@ let proof: Proof | undefined;
 let hash = '';
 let sealed = false;
 let buildSeq = 0;
-let cloudRequestOk = false; // user approved sending their (scrubbed) custom request text this session
+let cloudRequestOk = false;
+let moreOpen = false; // user approved sending their (scrubbed) custom request text this session
 
 interface LedgerRow { step: string; source: Source; ms: number; bytes: number; payload?: string; note?: string }
 const ledger: LedgerRow[] = [];
@@ -280,17 +281,17 @@ const route = () => {
   return r;
 };
 
-function routeLabel(): { text: string; cls: string; ic: string } {
-  if (mode === 'rules') return { text: 'Offline · built-in rules', cls: 'neutral', ic: 'ruler' };
-  if (!configured) return { text: 'Offline demo · rules', cls: 'neutral', ic: 'ruler' };
-  if (nanoReady()) return { text: 'Gemini Nano ready', cls: 'ok', ic: 'chip' };
-  if (mode === 'device') return { text: 'Nano not ready · rules', cls: 'neutral', ic: 'ruler' };
-  return { text: 'Cloud assist · zero figures', cls: 'cloud', ic: 'cloud' };
+function routeLabel(): { text: string; short: string; cls: string; ic: string } {
+  if (mode === 'rules') return { text: 'Offline · built-in rules', short: 'Offline', cls: 'neutral', ic: 'ruler' };
+  if (!configured) return { text: 'Offline demo · rules', short: 'Rules', cls: 'neutral', ic: 'ruler' };
+  if (nanoReady()) return { text: 'Gemini Nano ready', short: 'Nano ready', cls: 'ok', ic: 'chip' };
+  if (mode === 'device') return { text: 'Nano not ready · rules', short: 'Rules', cls: 'neutral', ic: 'ruler' };
+  return { text: 'Cloud assist · zero figures', short: '0 figures', cls: 'cloud', ic: 'cloud' };
 }
 
 function setStatus() {
   const r = routeLabel();
-  $('#status').innerHTML = `<span class="pill ${r.cls}">${icon(r.ic)}${esc(r.text)}</span>`;
+  $('#status').innerHTML = `<span class="pill ${r.cls}" title="${esc(r.text)}">${icon(r.ic)}<span class="long">${esc(r.text)}</span><span class="short" aria-hidden="true">${esc(r.short)}</span></span>`;
   $$('.seg-btn').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.mode === mode)));
   renderNano();
 }
@@ -492,13 +493,11 @@ function renderProof() {
   const extra = [...selected].filter((id) => id !== 'period' && !aiPicked.has(id) && !preset().claims.includes(id));
   $('#draftState').innerHTML = sealed ? `${icon('lock')} Sealed` : 'Draft · choose what to share';
   $('#draftState').className = `state ${sealed ? 'ok' : ''}`;
-  const rows = CLAIMS.map((d) => {
+  const row = (d: (typeof CLAIMS)[number]) => {
     const v = all.find((c) => c.id === d.id);
     const on = selected.has(d.id);
     const c = checked.find((x) => x.claim.id === d.id);
-    if (sealed && !on) return '';
     if (!v) {
-      if (sealed) return '';
       const why = d.needs === 'rentKES' ? 'Enter the proposed rent in step 1 to add this' : 'Not found in this statement';
       return `<li class="fact off disabled"><label><input type="checkbox" disabled /><span class="box" aria-hidden="true"></span><span class="fact-txt"><small>${esc(d.label)}</small><span class="muted">${why}</span></span></label></li>`;
     }
@@ -508,12 +507,16 @@ function renderProof() {
     return `<li class="fact ${on ? 'on' : 'off'}"><label>
       ${sealed ? '' : `<input type="checkbox" data-claim="${d.id}" ${on ? 'checked' : ''} ${locked ? 'disabled' : ''} aria-describedby="fx-${d.id}" />`}
       ${sealed ? `<span class="tick" aria-hidden="true">${icon('check')}</span>` : '<span class="box" aria-hidden="true"></span>'}
-      <span class="fact-txt" id="fx-${d.id}"><small>${esc(d.label)}${locked && !sealed ? ' · always included' : ''}${!on ? ' · not shared' : ''}</small>
+      <span class="fact-txt" id="fx-${d.id}"><small>${esc(d.label)}${locked && !sealed ? ' · always included' : ''}</small>
       <span class="val">${esc(c?.final ?? v.display)}</span>
       ${reason && on && !sealed ? `<span class="why">${icon('wand')} ${esc(reason)}</span>` : ''}</span>
       ${on && badge ? `<span class="badge ${badge[1]}">${badge[0]}</span>` : ''}
     </label></li>`;
-  }).join('');
+  };
+  const shared = CLAIMS.filter((d) => selected.has(d.id));
+  const others = CLAIMS.filter((d) => !selected.has(d.id));
+  const rows = shared.map(row).join('') + (sealed || !others.length ? '' :
+    `<li class="more-wrap"><details class="more" ${moreOpen ? 'open' : ''}><summary>${icon('eye')} <span>${others.length} more fact${others.length > 1 ? 's' : ''} you could add</span><small>not shared</small></summary><ul class="facts">${others.map(row).join('')}</ul></details></li>`);
   $('#proofWrap').innerHTML = `
   <article class="proof ${sealed ? 'sealed' : 'draft'} ${warned ? 'warned' : ''}" id="proofCard" aria-label="Proof card">
     <header class="proof-head">
@@ -531,6 +534,8 @@ function renderProof() {
     </footer>
     <p class="fine">Checked with TunzaSiri · tunzasiri.web.app. Not affiliated with Safaricom PLC.</p>
   </article>`;
+  const more = document.querySelector<HTMLDetailsElement>('#proofCard details.more');
+  if (more) more.ontoggle = () => { moreOpen = more.open; };
   $$<HTMLInputElement>('#proofCard input[data-claim]').forEach((cb) => (cb.onchange = async () => {
     const id = cb.dataset.claim as ClaimId;
     if (cb.checked) selected.add(id); else selected.delete(id);
@@ -599,7 +604,7 @@ function renderLedger() {
   $('#ledger').innerHTML = ledger.length ? `<ol class="ledger">${ledger.map((l, i) => `
     <li><span class="pill ${SRC[l.source].cls}">${icon(SRC[l.source].ic)}${SRC[l.source].short}</span>
       <span class="l-step">${esc(l.step)}</span>
-      <span class="l-meta mono">${l.source === 'rules' ? '0 B' : `${l.ms} ms · ${l.source === 'in_cloud' ? fmtBytes(l.bytes) + ' sent' : '0 B left device'}`}</span>
+      <span class="l-meta mono">${l.source === 'rules' ? 'nothing sent' : `${l.ms} ms · ${l.source === 'in_cloud' ? fmtBytes(l.bytes) + ' sent' : '0 B left device'}`}</span>
       ${l.note ? `<small class="l-note">${esc(l.note)}</small>` : ''}
       ${l.payload ? `<details><summary>Exact ${l.source === 'in_cloud' ? 'payload sent' : 'prompt data (stayed on device)'}</summary><pre class="payload" data-ledger="${i}">${esc(l.payload)}</pre></details>` : ''}
     </li>`).join('')}</ol>` : '<p class="hint">No AI calls yet.</p>';
@@ -680,7 +685,7 @@ function download(name: string, body: string, type: string) {
 // ============================================================================================================
 function verdictHtml(r: VerifyResult, rec: Awaited<ReturnType<typeof lookupProof>> | 'skip'): string {
   const regLine = rec === 'skip' ? '' : rec ? `${icon('check')} Registered as issued on ${esc(rec.issued)}`
-    : rec === null ? `${icon('alert')} Not found in the TunzaSiri registry` : `${icon('alert')} Registry not reachable (the fingerprint check above is offline and still valid)`;
+    : rec === null ? `${icon('alert')} Not found in the TunzaSiri registry` : `${icon('alert')} Not reachable right now. The fingerprint check above works offline`;
   if (!r.ok) {
     return `<div class="verdict bad"><span class="v-ic">${icon('x')}</span><div><b>Not valid</b><p>${esc(r.reason ?? 'This is not a valid TunzaSiri proof.')}</p></div></div>
       ${r.proof ? `<p class="hint">Do not rely on any figure in this proof. Ask the sender for a fresh link.</p>` : ''}`;
@@ -709,7 +714,7 @@ async function showRecipient(code: string) {
   if (r.ok && configured) {
     const rec = await lookupProof(r.hash!);
     const line = document.querySelector('#regLine');
-    if (line) line.innerHTML = rec ? `${icon('check')} Registered as issued on ${esc(rec.issued)}` : rec === null ? `${icon('alert')} Not found in the TunzaSiri registry` : `${icon('alert')} Registry not reachable (the fingerprint check is offline and still valid)`;
+    if (line) line.innerHTML = rec ? `${icon('check')} Registered as issued on ${esc(rec.issued)}` : rec === null ? `${icon('alert')} Not found in the TunzaSiri registry` : `${icon('alert')} Not reachable right now. The fingerprint check above works offline`;
   }
 }
 
@@ -736,6 +741,7 @@ async function verifyPasted() {
 function route0(): boolean {
   const h = location.hash;
   const v = h.match(/^#v=([A-Za-z0-9_-]+)/);
+  $('#status').hidden = !!(v || h.startsWith('#id='));
   if (v) { void showRecipient(v[1]); return true; }
   const id = h.match(/^#id=([0-9a-f]{64})/);
   if (id) { void showIdOnly(id[1]); return true; }

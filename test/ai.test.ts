@@ -3,7 +3,7 @@ import { parseAll } from '../src/lib/parse';
 import { SAMPLE } from '../src/lib/sample';
 import { CLAIMS, PRESETS, computeAll } from '../src/lib/proof';
 import { InferenceMode } from 'firebase/ai';
-import { minimizeSelection, pickPayload, pickPrompt, scrubRequest, payloadHasNoFigures, coverPayload, coverPrompt, fillCover, coverHasOwnFigures, token, PERIOD_TOKEN, PROOF_TOKEN, routeFor, withTimeout } from '../src/lib/ai';
+import { minimizeSelection, pickPayload, pickPrompt, scrubRequest, payloadHasNoFigures, coverPayload, coverPrompt, fillCover, coverHasOwnFigures, token, PERIOD_TOKEN, PROOF_TOKEN, routeFor, withTimeout, sourceOf } from '../src/lib/ai';
 
 const txns = parseAll(SAMPLE);
 const facts = computeAll(CLAIMS.map((c) => c.id), { txns, rentKES: 18000 });
@@ -97,6 +97,14 @@ describe('hybrid routing', () => {
     expect(routeFor('device', 'available')).toBe(InferenceMode.ONLY_ON_DEVICE);
     expect(routeFor('device', 'unsupported')).toBeUndefined();
     expect(routeFor('rules', 'available')).toBeUndefined();
+  });
+
+  it('reports where a call ran, never over-claiming on-device', () => {
+    expect(sourceOf(undefined, InferenceMode.ONLY_IN_CLOUD)).toBe('in_cloud');
+    expect(sourceOf('on_device', InferenceMode.ONLY_IN_CLOUD)).toBe('in_cloud');
+    expect(sourceOf(undefined, InferenceMode.ONLY_ON_DEVICE)).toBe('on_device');
+    expect(sourceOf(undefined, InferenceMode.PREFER_ON_DEVICE)).toBe('in_cloud');
+    expect(sourceOf('on_device', InferenceMode.PREFER_ON_DEVICE)).toBe('on_device');
   });
 
   it('withTimeout rejects a promise that never settles', async () => {

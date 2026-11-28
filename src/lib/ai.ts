@@ -92,6 +92,13 @@ export function initModels(flags: Flags, mode: Mode, nano: string): InferenceMod
 }
 export const currentRoute = () => routedMode;
 
+/** Where a call actually ran. If the SDK doesn't say, assume the cloud (never over-claim on-device privacy). */
+export function sourceOf(reported: unknown, mode: InferenceMode | undefined = routedMode): Source {
+  if (mode === InferenceMode.ONLY_IN_CLOUD) return 'in_cloud';
+  if (mode === InferenceMode.ONLY_ON_DEVICE) return 'on_device';
+  return String(reported ?? '').toLowerCase() === 'on_device' ? 'on_device' : 'in_cloud';
+}
+
 export async function onDeviceStatus(): Promise<string> {
   const LM = (self as any).LanguageModel;
   if (!LM) return 'unsupported';
@@ -226,7 +233,7 @@ export async function pickClaims(i: PickInput): Promise<AIResult<Pick> | undefin
     const raw = (parsed.claims ?? []).map((c) => ({ id: c.id, sentence: '', reason: cleanText(c.reason ?? '') }));
     const minimized = minimizeSelection(raw, i.typical, i.request, i.facts, (parsed.withheld ?? []).map(cleanText).filter(Boolean));
     if (!minimized.claims.length) return undefined;
-    const source = (String(res.response.inferenceSource ?? '').toLowerCase() === 'in_cloud' ? 'in_cloud' : 'on_device') as Source;
+    const source = sourceOf(res.response.inferenceSource);
     return { value: minimized, source, ms: Math.round(performance.now() - t0), bytes: new TextEncoder().encode(prompt).length, payload: JSON.stringify(payload, null, 2) };
   } catch (e) { why(e); return undefined; }
 }
@@ -291,7 +298,7 @@ export async function coverNote(i: CoverInput, onText: (filled: string) => void)
     if (coverHasOwnFigures(raw)) throw new Error('model wrote its own figures');
     const filled = fillCover(raw, i);
     if (!filled) throw new Error('placeholder missing');
-    const source = ((coverNote as any)._src === 'in_cloud' ? 'in_cloud' : 'on_device') as Source;
+    const source = sourceOf((coverNote as any)._src);
     return { value: filled, source, ms: Math.round(performance.now() - t0), bytes: new TextEncoder().encode(prompt).length, payload: JSON.stringify(payload, null, 2) };
   } catch (e) { why(e); return undefined; }
 }
