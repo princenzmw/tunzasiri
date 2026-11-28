@@ -12,7 +12,7 @@ import {
 import { configured, loadFlags, registerProof, lookupProof, DEFAULTS, type Flags } from './lib/firebase';
 import {
   initModels, setSimulateNoNano, onDeviceStatus, downloadNano, pickClaims, pickPayload, scrubRequest, payloadHasNoFigures,
-  coverNote, coverTemplate, lastAIError, type Source, type Mode, type Lang, type CoverInput, type PickInput,
+  coverNote, coverTemplate, coverPayload, lastAIError, type Source, type Mode, type Lang, type CoverInput, type PickInput,
 } from './lib/ai';
 import { InferenceMode } from 'firebase/ai';
 import { icon } from './ui/icons';
@@ -56,7 +56,7 @@ let buildSeq = 0;
 let cloudRequestOk = false;
 let moreOpen = false; // user approved sending their (scrubbed) custom request text this session
 
-interface LedgerRow { step: string; source: Source; ms: number; bytes: number; payload?: string; note?: string }
+interface LedgerRow { step: string; source: Source; ms: number; bytes: number; payload?: string; note?: string; attempted?: string }
 const ledger: LedgerRow[] = [];
 
 const preset = () => PRESETS.find((p) => p.id === requester)!;
@@ -435,7 +435,9 @@ async function build() {
       ledger.push({ step: 'Choose facts', source: res.source, ms: res.ms, bytes: res.source === 'in_cloud' ? res.bytes : 0, payload: res.payload });
     } else {
       pickNote = lastAIError;
-      ledger.push({ step: 'Choose facts', source: 'rules', ms: 0, bytes: 0, note: lastAIError ? `AI unavailable (${lastAIError}), used rules` : 'used rules' });
+      // A failed cloud call may still have transmitted its payload: show it, never hide it.
+      const attempted = r !== InferenceMode.ONLY_ON_DEVICE ? JSON.stringify(pickPayload(input), null, 2) : undefined;
+      ledger.push({ step: 'Choose facts', source: 'rules', ms: 0, bytes: 0, attempted, note: lastAIError ? `AI unavailable (${lastAIError}), used rules` : 'used rules' });
     }
   } else {
     ledger.push({ step: 'Choose facts', source: 'rules', ms: 0, bytes: 0, note: mode === 'rules' ? 'Offline mode' : 'No on-device AI' });
@@ -595,7 +597,7 @@ function renderLedger() {
   const dev = ledger.filter((l) => l.source === 'on_device').length;
   const rules = ledger.filter((l) => l.source === 'rules').length;
   const sentBytes = cloud.reduce((a, l) => a + l.bytes, 0);
-  const figuresClean = cloud.every((l) => !l.payload || payloadHasNoFigures(JSON.parse(l.payload), all));
+  const figuresClean = ledger.every((l) => [l.source === 'in_cloud' ? l.payload : undefined, l.attempted].every((x) => !x || payloadHasNoFigures(JSON.parse(x), all)));
   $('#kpis').innerHTML = `
     <div class="kpi"><b>${dev}</b><span>on-device calls</span></div>
     <div class="kpi"><b>${cloud.length}</b><span>cloud calls · ${fmtBytes(sentBytes)}</span></div>
@@ -607,6 +609,7 @@ function renderLedger() {
       <span class="l-meta mono">${l.source === 'rules' ? 'nothing sent' : `${l.ms} ms · ${l.source === 'in_cloud' ? fmtBytes(l.bytes) + ' sent' : '0 B left device'}`}</span>
       ${l.note ? `<small class="l-note">${esc(l.note)}</small>` : ''}
       ${l.payload ? `<details><summary>Exact ${l.source === 'in_cloud' ? 'payload sent' : 'prompt data (stayed on device)'}</summary><pre class="payload" data-ledger="${i}">${esc(l.payload)}</pre></details>` : ''}
+      ${l.attempted ? `<details><summary>Payload offered to cloud assist (no answer used)</summary><pre class="payload" data-ledger="${i}">${esc(l.attempted)}</pre></details>` : ''}
     </li>`).join('')}</ol>` : '<p class="hint">No AI calls yet.</p>';
 }
 
@@ -654,7 +657,7 @@ async function cover() {
     if (res) {
       out.textContent = res.value; src = res.source;
       ledger.push({ step: 'Cover note', source: res.source, ms: res.ms, bytes: res.source === 'in_cloud' ? res.bytes : 0, payload: res.payload });
-    } else ledger.push({ step: 'Cover note', source: 'rules', ms: 0, bytes: 0, note: lastAIError ? `AI unavailable (${lastAIError}), used template` : 'used template' });
+    } else ledger.push({ step: 'Cover note', source: 'rules', ms: 0, bytes: 0, attempted: r !== InferenceMode.ONLY_ON_DEVICE ? JSON.stringify(coverPayload(i), null, 2) : undefined, note: lastAIError ? `AI unavailable (${lastAIError}), used template` : 'used template' });
   } else ledger.push({ step: 'Cover note', source: 'rules', ms: 0, bytes: 0, note: 'Verified template' });
   if (src === 'rules') out.textContent = coverTemplate(i);
   out.classList.remove('streaming');
