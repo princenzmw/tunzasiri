@@ -15,6 +15,8 @@ export interface Txn {
   fee: number;
   raw: string;
   source?: 'sms' | 'statement';
+  sec?: number;          // seconds, when the source has them (statement rows)
+  idx?: number;          // position in chronological input order, used as a stable tie-break
 }
 
 const money = (s: string | undefined): number =>
@@ -92,7 +94,45 @@ export function parseAll(blob: string): Txn[] {
   return sortTxns(out);
 }
 
-const sortTxns = (a: Txn[]) => a.sort((x, y) => `${x.date}${x.time}`.localeCompare(`${y.date}${y.time}`));
+const stamp = (t: Txn) => `${t.date ?? ''}${t.time ?? ''}:${String(t.sec ?? 0).padStart(2, '0')}`;
+
+/**
+ * Chronological order that never invents balance-chain breaks:
+ * 1. sort by date, time and seconds; equal stamps keep their input order (idx), never an arbitrary one;
+ * 2. inside a group of identical stamps (common in SMS, which have no seconds), greedily pick the next row whose
+ *    balance follows from the previous balance. Order only changes when it makes the chain consistent.
+ */
+export function sortTxns(a: Txn[]): Txn[] {
+  a.forEach((t, i) => { if (t.idx == null) t.idx = i; });
+  a.sort((x, y) => stamp(x).localeCompare(stamp(y)) || (x.idx! - y.idx!));
+  const out: Txn[] = [];
+  for (let i = 0; i < a.length;) {
+    let j = i; while (j < a.length && stamp(a[j]) === stamp(a[i])) j++;
+    const group = a.slice(i, j);
+    if (group.length > 1) {
+      let prev = [...out].reverse().find((t) => t.balance != null)?.balance;
+      while (group.length) {
+        const delta = (t: Txn) => (t.direction === 'in' ? t.amount : -(t.amount + t.fee));
+        // Prefer the row that follows from the previous balance; otherwise a row no other row in the group leads to.
+        let k = prev == null ? -1 : group.findIndex((t) => t.balance != null && Math.abs(prev! + delta(t) - t.balance) <= 0.5);
+        if (k < 0) k = group.findIndex((t) => t.balance == null || !group.some((u) => u !== t && u.balance != null && Math.abs(u.balance + delta(t) - t.balance!) <= 0.5));
+        if (k < 0) k = 0;
+        const [t] = group.splice(k, 1); out.push(t);
+        if (t.balance != null) prev = t.balance;
+      }
+    } else out.push(group[0]);
+    i = j;
+  }
+  return out;
+}
+
+/** Statements may list newest first. Reverse to chronological order before assigning input positions. */
+function chronological(rows: Txn[]): Txn[] {
+  const dated = rows.filter((t) => t.date);
+  if (dated.length >= 2 && stamp(dated[0]) > stamp(dated[dated.length - 1])) rows = [...rows].reverse();
+  rows.forEach((t, i) => (t.idx = i));
+  return rows;
+}
 
 /*
  * M-Pesa full statement (PDF exported to text). Rows look like:
@@ -101,7 +141,7 @@ const sortTxns = (a: Txn[]) => a.sort((x, y) => `${x.date}${x.time}`.localeCompa
  * Columns: Receipt No. | Completion Time | Details | Status | Paid In | Withdrawn | Balance.
  * PDF text extraction loses column positions, so direction comes from the sign, then the wording.
  */
-const ROW = /\b([A-Z0-9]{10})\s+(\d{4}-\d{2}-\d{2})\s+(\d{2}):(\d{2})(?::\d{2})?\s+(.+?)\s+(Completed|Failed|Cancelled)\s+(-?[\d,]+\.\d{2})(?:\s+(-?[\d,]+\.\d{2}))?\s+(-?[\d,]+\.\d{2})(?=\s|$)/g;
+const ROW = /\b([A-Z0-9]{10})\s+(\d{4}-\d{2}-\d{2})\s+(\d{2}):(\d{2})(?::(\d{2}))?\s+(.+?)\s+(Completed|Failed|Cancelled)\s+(-?[\d,]+\.\d{2})(?:\s+(-?[\d,]+\.\d{2}))?\s+(-?[\d,]+\.\d{2})(?=\s|$)/g;
 const num = (s: string) => Number(s.replace(/,/g, ''));
 
 function stmtKind(details: string): { kind: Kind; direction: 'in' | 'out'; party: string; account?: string; charge?: boolean } {
@@ -127,8 +167,9 @@ export function parseStatement(text: string): Txn[] {
   const flat = text.replace(/\s+/g, ' ');
   const out: Txn[] = [];
   const byCode = new Map<string, Txn>();
+  const charges: { code: string; amount: number; bal: number }[] = [];
   for (const m of flat.matchAll(ROW)) {
-    const [raw, code, date, hh, mm, details, status, a1, a2, bal] = m;
+    const [raw, code, date, hh, mm, ss, details, status, a1, a2, bal] = m;
     if (status !== 'Completed') continue;
     const amounts = [a1, a2].filter(Boolean).map(num).filter((n) => n !== 0);
     const signed = amounts[0] ?? 0;
@@ -138,16 +179,21 @@ export function parseStatement(text: string): Txn[] {
     else if (k.kind === 'other' && !k.charge && /received|deposit|reversal/i.test(details)) direction = 'in';
     const amount = Math.abs(signed);
     if (k.charge) {
-      const parent = byCode.get(code) ?? out.at(-1);
-      if (parent) { parent.fee += amount; parent.balance = num(bal); }
+      // Charge rows carry the same receipt number as their transaction; fold them in after all rows are read,
+      // so the order of the statement (oldest or newest first) does not matter.
+      charges.push({ code, amount, bal: num(bal) });
       continue;
     }
     if (byCode.has(code)) continue;
-    const t: Txn = { code, kind: k.kind, amount, direction, party: k.party, account: k.account, date, time: `${hh}:${mm}`, balance: num(bal), fee: 0, raw, source: 'statement' };
+    const t: Txn = { code, kind: k.kind, amount, direction, party: k.party, account: k.account, date, time: `${hh}:${mm}`, sec: ss ? Number(ss) : undefined, balance: num(bal), fee: 0, raw, source: 'statement' };
     byCode.set(code, t);
     out.push(t);
   }
-  return sortTxns(out);
+  for (const c of charges) {
+    const parent = byCode.get(c.code);
+    if (parent) { parent.fee += c.amount; parent.balance = c.bal; }
+  }
+  return sortTxns(chronological(out));
 }
 
 /** Accept SMS, statement text, or both mixed; dedupe by transaction code (SMS wins: it carries the fee). */

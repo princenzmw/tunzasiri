@@ -39,3 +39,36 @@ describe('statement parser', () => {
     expect(r.map((t) => [t.kind, t.direction, t.amount, t.balance, t.party])).toEqual([['till', 'out', 1450, 18210.5, 'NAIVAS LTD'], ['received', 'in', 2000, 20210.5, 'JOHN DOE']]);
   });
 });
+
+describe('ordering never invents balance-chain breaks', () => {
+  it('orders same-minute SMS by balance continuity, whatever the paste order', async () => {
+    const { balanceChain } = await import('../src/lib/verify');
+    const a = 'SKA0000001 Confirmed.You have received Ksh1,000.00 from JOHN DOE 0712345678 on 3/11/26 at 9:05 AM  New M-PESA balance is Ksh2,000.00.';
+    const b = 'SKA0000002 Confirmed. Ksh300.00 paid to SHOP ONE. on 3/11/26 at 9:05 AM.New M-PESA balance is Ksh1,700.00. Transaction cost, Ksh0.00.';
+    const c = 'SKA0000003 Confirmed. Ksh200.00 paid to SHOP TWO. on 3/11/26 at 9:05 AM.New M-PESA balance is Ksh1,500.00. Transaction cost, Ksh0.00.';
+    for (const order of [[a, b, c], [c, b, a], [b, c, a], [c, a, b]]) {
+      const t = parseAll(order.join('\n'));
+      expect(t.map((x) => x.code)).toEqual(['SKA0000001', 'SKA0000002', 'SKA0000003']);
+      expect(balanceChain(t).breaks).toHaveLength(0);
+    }
+  });
+
+  it('keeps statement seconds and reads newest-first statements in chronological order', async () => {
+    const { balanceChain } = await import('../src/lib/verify');
+    const rows = [
+      'SKB0000003 2026-11-03 09:05:40 Merchant Payment to 512233 - SHOP TWO Completed -200.00 1,500.00',
+      'SKB0000002 2026-11-03 09:05:10 Merchant Payment to 512233 - SHOP ONE Completed -300.00 1,700.00',
+      'SKB0000001 2026-11-03 09:05:02 Funds received from - 0712******78 JOHN DOE Completed 1,000.00 2,000.00',
+    ];
+    const t = parseStatement(rows.join('\n'));
+    expect(t.map((x) => x.code)).toEqual(['SKB0000001', 'SKB0000002', 'SKB0000003']);
+    expect(t[1].sec).toBe(10);
+    expect(balanceChain(t).breaks).toHaveLength(0);
+  });
+
+  it('still catches an edited amount after reordering', async () => {
+    const { balanceChain } = await import('../src/lib/verify');
+    const t = parseAll(SAMPLE.replace(/You have received Ksh42,500\.00/, 'You have received Ksh82,500.00'));
+    expect(balanceChain(t).breaks.length).toBeGreaterThan(0);
+  });
+});

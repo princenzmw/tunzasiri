@@ -45,7 +45,10 @@ export const PRESETS: Preset[] = [
   { id: 'custom', label: 'Someone else', labelSw: 'Mwingine', asks: 'Describe what they asked for.', claims: ['period', 'avg_income'] },
 ];
 
-const RENT = /\brent\b|homes|properties|apartments|estate|landlord|nyumba/i;
+// Strong rent words count on any outgoing payment. Weak words ("agency", "housing") are common in shop names,
+// so they count only for Pay Bill payments to the same party in 2+ months (a recurring bill), never agent tills.
+export const RENT = /\brent\b|rental|homes|properties|apartments|estate|landlord|nyumba|kodi|caretaker/i;
+export const RENT_WEAK = /agency|agencies|housing/i;
 const LOAN = /loan|credit|lend|fuliza|mkopo/i;
 const SAVE = /sacco|savings|mshwari|lock|mmf|money market|ziidi/i;
 const TRANSPORT = /metro|matatu|shuttle|bus|travel|express|coach/i; // matatu SACCOs are fares, not savings
@@ -67,6 +70,23 @@ function perMonth(txns: Txn[], ms: string[], pick: (t: Txn) => boolean, val: (t:
   return { totals: ms.map((k) => m.get(k) ?? 0), rows };
 }
 const avg = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
+
+/** Pay Bill parties whose name has a weak rent word and who were paid in 2+ different months. */
+export function recurringWeakRentParties(txns: Txn[]): Set<string> {
+  const months = new Map<string, Set<string>>();
+  for (const t of txns) if (t.direction === 'out' && t.kind === 'paybill' && RENT_WEAK.test(t.party)) {
+    if (!months.has(t.party)) months.set(t.party, new Set());
+    months.get(t.party)!.add(monthOf(t));
+  }
+  return new Set([...months].filter(([, m]) => m.size >= 2).map(([p]) => p));
+}
+
+/** Unit of each claim's headline value (lets compact proofs drop it and rebuild it exactly). */
+export const UNIT: Record<ClaimId, ClaimValue['unit']> = {
+  period: 'months', avg_income: 'KES', min_income: 'KES', income_months: 'months', regular_payer: 'KES',
+  rent_paid: 'months', rent_ratio: '%', avg_end_balance: 'KES', lowest_balance: 'KES', loan_repayments: 'months',
+  savings: 'KES', net_flow: 'KES',
+};
 
 /** Compute one claim. Returns undefined when the data can't support it (never guesses). */
 export function compute(id: ClaimId, ctx: Ctx): ClaimValue | undefined {
@@ -103,7 +123,9 @@ export function compute(id: ClaimId, ctx: Ctx): ClaimValue | undefined {
       return { ...base, value: v, unit: 'KES', also: [best.m, n], rows: best.ts.map((t) => t.code), display: `One regular payer (name withheld) paid about ${kes(v)} a month, in ${best.m} of ${n} months` };
     }
     case 'rent_paid': {
+      const weakRecurring = recurringWeakRentParties(txns);
       const isRent = (t: Txn) => t.direction === 'out' && (RENT.test(t.party) || RENT.test(t.account ?? '') ||
+        (t.kind === 'paybill' && weakRecurring.has(t.party)) ||
         (!!ctx.rentKES && t.kind === 'paybill' && Math.abs(t.amount - ctx.rentKES) <= ctx.rentKES * 0.05));
       const r = perMonth(txns, ms, isRent);
       const k = r.totals.filter((x) => x > 0).length;
@@ -174,7 +196,7 @@ export function rulesPick(request: string, rentKES?: number): ClaimId[] {
   const ids: ClaimId[] = ['period'];
   if (/income|salary|earn|pay|mshahara|kipato/.test(r)) ids.push('avg_income', 'income_months');
   if (/salary|employ|job|kazi|mshahara/.test(r)) ids.push('regular_payer');
-  if (/rent|kodi|nyumba|house/.test(r)) ids.push('rent_paid', ...(rentKES ? (['rent_ratio'] as ClaimId[]) : []));
+  if (/rent|kodi|nyumba|house|caretaker|housing/.test(r)) ids.push('rent_paid', ...(rentKES ? (['rent_ratio'] as ClaimId[]) : []));
   if (/loan|credit|mkopo|repay|sacco/.test(r)) ids.push('loan_repayments', 'net_flow', 'min_income');
   if (/balance|savings|akiba|save/.test(r)) ids.push('avg_end_balance', 'savings');
   if (ids.length === 1) ids.push('avg_income');
