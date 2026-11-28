@@ -423,3 +423,4 @@ dialog[open] { animation: pop .25s cubic-bezier(.2,.8,.2,1.1); }
 .diag table { width: 100%; border-collapse: collapse; } .diag th { text-align: left; font-weight: 500; color: var(--muted); padding: 2px 8px 2px 0; white-space: nowrap; } .diag td { padding: 2px 0; word-break: break-word; }
 .diag-calls { margin: 8px 0 0; padding-left: 0; list-style: none; display: grid; gap: 6px; } .diag-calls li { padding: 6px 8px; border-radius: 8px; background: var(--surface2); line-height: 1.45; }
 .diag .ok { color: var(--ok, #1a7f4b); } .diag .bad { color: var(--bad, #b42318); }
+.diag-raw summary { cursor: pointer; color: var(--muted); margin-top: 4px; } .diag-raw pre { white-space: pre-wrap; margin: 4px 0 0; font-size: .74rem; }

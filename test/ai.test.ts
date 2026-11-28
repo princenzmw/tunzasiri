@@ -4,7 +4,7 @@ import { SAMPLE } from '../src/lib/sample';
 import { CLAIMS, PRESETS, computeAll } from '../src/lib/proof';
 import { InferenceMode } from 'firebase/ai';
 import { resolveMode } from '../src/lib/firebase';
-import { minimizeSelection, pickPayload, pickPrompt, scrubRequest, payloadHasNoFigures, coverPayload, coverPrompt, fillCover, coverHasOwnFigures, PERIOD_TOKEN, BULLETS_TOKEN, PROOF_TOKEN, routeFor, withTimeout, sourceOf, describeAIError, coverTemplate, STREAM_STALL_MS, placeBullets, coverBullets, coverWordingProblem, coverUsesAI, firstBudget, AI_TIMEOUT_MS, COLD_BUDGET_MS, DEVICE_FIRST_MS, DEVICE_CAP_MS, CLOUD_CAP_MS, budgetFor, drainStream, tidyCover, normalizeTokens, previewCover, type DiagCall } from '../src/lib/ai';
+import { minimizeSelection, pickPayload, pickPrompt, scrubRequest, payloadHasNoFigures, coverPayload, coverPrompt, fillCover, coverHasOwnFigures, PERIOD_TOKEN, BULLETS_TOKEN, PROOF_TOKEN, routeFor, withTimeout, sourceOf, describeAIError, coverTemplate, STREAM_STALL_MS, placeBullets, coverBullets, coverWordingProblem, coverUsesAI, firstBudget, AI_TIMEOUT_MS, COLD_BUDGET_MS, DEVICE_FIRST_MS, DEVICE_CAP_MS, CLOUD_CAP_MS, budgetFor, drainStream, tidyCover, normalizeTokens, previewCover, type DiagCall, coverClaims } from '../src/lib/ai';
 
 const txns = parseAll(SAMPLE);
 const facts = computeAll(CLAIMS.map((c) => c.id), { txns, rentKES: 18000 });
@@ -366,5 +366,59 @@ describe('vetted English template (first person, applicant to requester)', () =>
     }
     expect(mk('landlord / agent')).toContain('Thank you for considering my rental application.');
     expect(mk('lender / sacco')).toContain('repay the loan');
+  });
+});
+
+
+describe('cover bullets list EVERY sealed claim, including the period (bug: period-only proofs had an empty slot)', () => {
+  const period = { id: 'period', label: 'Statement period', final: 'Sep 2026 – Nov 2026 (3 months, 54 transactions checked)', displaySw: 'Sep 2026 – Nov 2026 (miezi 3, miamala 54 imekaguliwa)' };
+  const avg = { id: 'avg_income', label: 'Average monthly income', final: 'KES 49,000 received per month on average over 3 months', displaySw: 'Wastani wa KES 49,000 kwa mwezi kwa miezi 3' };
+  const rent = { id: 'rent_paid', label: 'Rent paid', final: 'Rent of KES 15,000 paid in 3 of 3 months', displaySw: 'Kodi ya KES 15,000 imelipwa miezi 3 kati ya 3', unconfirmed: true };
+  const inp = (sealed: any[], lang: 'en' | 'sw') => ({ requester: 'landlord / agent', lang, period: 'Sep 2026 – Nov 2026', hash: 'TS-AAAA-BBBB-CCCC', claims: coverClaims(sealed) });
+  const bullets = (t: string) => t.split('\n').filter((l) => l.startsWith('\u2022 '));
+  for (const lang of ['en', 'sw'] as const) {
+    it(`period only (${lang}): one natural, labelled bullet in the template`, () => {
+      const t = coverTemplate(inp([period], lang));
+      expect(bullets(t)).toEqual([lang === 'en' ? '\u2022 Statement period: Sep 2026 – Nov 2026 (3 months, 54 transactions checked)' : '\u2022 Kipindi cha taarifa: Sep 2026 – Nov 2026 (miezi 3, miamala 54 imekaguliwa)']);
+      expect(t).not.toMatch(/:\n\n\s*\n/);
+    });
+    it(`one non-period fact (${lang})`, () => {
+      expect(bullets(coverTemplate(inp([avg], lang)))).toHaveLength(1);
+    });
+    it(`several facts (${lang}): every one, in sealed order, period first`, () => {
+      const b = bullets(coverTemplate(inp([period, avg, rent], lang)));
+      expect(b).toHaveLength(3);
+      expect(b[0]).toMatch(lang === 'en' ? /Statement period/ : /Kipindi cha taarifa/);
+      expect(b[1]).toMatch(/49,000/);
+      expect(b[2]).toMatch(lang === 'en' ? /15,000/ : /haijathibitishwa/);
+    });
+  }
+  it('Nano path: the AI note fills the same bullets (period only and several)', () => {
+    const raw = 'Hello,\nI am sharing a verified summary for {PERIOD}. It confirms:\n{CLAIMS_BULLETS}\nYou can check it with proof ID {PROOF_ID}.';
+    expect(bullets(fillCover(raw, inp([period], 'en'))!)).toHaveLength(1);
+    expect(bullets(fillCover(raw, inp([period, avg, rent], 'en'))!)).toHaveLength(3);
+  });
+  it('defensive: a claim-less input never leaves a colon over an empty gap', () => {
+    const t = coverTemplate({ requester: 'landlord / agent', lang: 'en', period: 'p', hash: 'h', claims: [] });
+    expect(t).not.toMatch(/:\n\n\s*\n/);
+    expect(t).not.toContain('\u2022');
+  });
+});
+
+describe('perspective check is precise: only the requester\'s voice is rejected', () => {
+  const wrap = (mid: string) => `Hello,\nThank you for considering my application. I am sharing a verified summary of my statement for {PERIOD}. ${mid} It confirms:\n{CLAIMS_BULLETS}\nYou can check it with proof ID {PROOF_ID}. I am happy to answer any questions.`;
+  it('correct applicant wording toward the requester passes', () => {
+    for (const ok of ['I hope it gives you what you need to decide.', 'I hope your week is going well.', 'Thank you for your time and for considering my rental application.', 'I appreciate you taking the time to review it.', 'You will find the key facts below.', 'I would be grateful if you could consider my application.'])
+      expect(coverWordingProblem(wrap(ok)), ok).toBeUndefined();
+  });
+  it('text written as the landlord / requester is rejected', () => {
+    for (const bad of ['Thank you for sending me your summary.', 'The summary you sent is helpful.', 'The details you provided are clear.', 'We need to make a decision soon.', 'I appreciate your promptness.', 'Your application has been received.', 'I will review your application shortly.', 'We look forward to hearing from you.', 'You have sent us everything.'])
+      expect(coverWordingProblem(wrap(bad)), bad).toBe('wrong perspective');
+  });
+  it('the few-shot examples in the prompt pass our own checks and carry no digits', () => {
+    const pr = coverPrompt(coverPayload({ requester: 'landlord / agent', lang: 'en', period: 'x', hash: 'y', claims: [] }));
+    const examples = pr.split(/Example \d:\n/).slice(1);
+    expect(examples).toHaveLength(2);
+    for (const ex of examples) { expect(ex).not.toMatch(/\d/); expect(coverWordingProblem(ex.trim()), ex).toBeUndefined(); }
   });
 });

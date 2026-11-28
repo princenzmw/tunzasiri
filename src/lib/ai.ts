@@ -89,6 +89,8 @@ export interface DiagCall {
   /** Time to get an on-device session (clone of the warm one, or a brand-new one). */
   sessionMs?: number; session?: 'clone' | 'new';
   firstMs?: number; totalMs?: number; chunks: number; chars: number; outcome: string; source?: Source;
+  /** A rejected AI note, kept in memory for ?diag only (never stored, never sent anywhere). */
+  rejected?: string;
 }
 export const diag = {
   lm: false, availability: '', warmCreateMs: 0, warmPromptMs: 0, warmError: '', creates: 0, clones: 0,
@@ -452,7 +454,29 @@ Line 1: exactly "Hello," (no names).
 Then one or two sentences saying the summary has what is needed to decide.
 Then a sentence ending with a colon, followed by ${BULLETS_TOKEN} alone on the next line (the app replaces it with the verified facts).
 Then one sentence saying it can be checked with proof ID ${PROOF_TOKEN}, and an offer to answer any question.
-Do NOT write any digits or amounts yourself. No names, no [brackets], no markdown, no sign-off or name at the end. Keep every {TOKEN} exactly as written, with curly braces. Plain, natural ${p.language}.`;
+Do NOT write any digits or amounts yourself. No names, no [brackets], no markdown, no sign-off or name at the end. Keep every {TOKEN} exactly as written, with curly braces. Plain, natural ${p.language}.
+Two examples, written as the applicant (vary the wording; do not copy them):
+Example 1:
+Hello,
+Thank you for considering my application. Instead of my full statement, I am sharing a verified summary covering ${PERIOD_TOKEN}, which shows what you need to decide. It confirms:
+${BULLETS_TOKEN}
+You can check it yourself with proof ID ${PROOF_TOKEN}. I am happy to answer any questions.
+Example 2:
+Hello,
+I hope you are well. To keep the details of the people I transact with private, I am sending a verified summary of my M-Pesa activity for ${PERIOD_TOKEN} rather than the full statement. The key facts are:
+${BULLETS_TOKEN}
+Please verify it with proof ID ${PROOF_TOKEN}. Thank you for your time, and do let me know if you need anything else.`;
+}
+
+/**
+ * The bullets for a cover note: EVERY sealed claim, in sealed order, including the always-included statement period
+ * (labelled, since its value alone reads oddly). A period-only proof therefore still gets one natural bullet.
+ */
+export interface SealedForCover { id: string; label: string; final: string; displaySw: string; unconfirmed?: boolean }
+export function coverClaims(sealed: SealedForCover[]): CoverClaim[] {
+  return sealed.map((c) => c.id === 'period'
+    ? { id: c.id, label: c.label, text: `Statement period: ${c.final}`, textSw: `Kipindi cha taarifa: ${c.displaySw}` }
+    : { id: c.id, label: c.label, text: c.final, textSw: c.unconfirmed ? `${c.displaySw} (haijathibitishwa)` : c.displaySw });
 }
 
 /** Bullet block: always our own lines, never model-written. */
@@ -528,7 +552,18 @@ export function previewCover(raw: string, i: CoverInput): string {
 }
 
 /** Lines a cover note must never contain: the applicant is the one sharing, the requester is the one deciding. */
-const WRONG_SIDE = /\b(you (have |had )?(sent|provided|shared|submitted|forwarded)|the (summary|statement|documents?|information) you|we (need|have|will|would|are|can)|our (decision|team|records|review)|make (a|our|the) decision|your (promptness|application|summary|submission|documents)|i (can|will|would|shall) (certainly |gladly |happily |now )?(verify|review|assess|check|process) (the|your|this)|thank you for (sharing|sending|providing|submitting|your summary)|we look forward)\b/i;
+const WRONG_SIDE = new RegExp([
+  // the requester's voice: the applicant is the one who sends, the requester the one who receives and decides
+  String.raw`the (summary|statement|documents?|information|details|proof) (that )?you (have |had )?(sent|provided|shared|submitted|forwarded)`,
+  String.raw`you (have |had )?(sent|provided|shared|submitted|forwarded) (me|us)\b`,
+  String.raw`thank you for (sending|sharing|providing|submitting|forwarding) (me |us )?(your|the|this) (summary|statement|documents?|information|details|proof)`,
+  String.raw`we (need|will need|have) to (make a decision|decide|review|assess|verify)`,
+  String.raw`(make|made|reach) (a|our) decision (on|about) your`,
+  String.raw`(i|we) appreciate your promptness`,
+  String.raw`your (rental |loan |job )?application (has been|is being|was|looks|will be)`,
+  String.raw`(i|we) (can|will|shall) (certainly |gladly |happily |now )?(verify|review|assess|process) (the|your) (details|summary|statement|application|documents?)`,
+  String.raw`we look forward to`,
+].map((x) => `\\b${x}`).join('|'), 'i');
 
 const STOP = new Set(('the a an and or but to of in on for with at by from as is are was were be been it this that these those i me my we our you your ' +
   'so if not no can will would could should may might do does did have has had than then there here also very more most about into over under up out ' +
@@ -575,15 +610,16 @@ export async function coverNote(i: CoverInput, onText: (filled: string) => void)
     const model = coverModel;
     // onText only runs inside the stream loop: once a call fails or times out, nothing it produced reaches the screen.
     const { text, reported } = await drainStream(() => model.generateContentStream(prompt) as unknown as Promise<StreamResult>, c, budgetFor(), (t) => onText(previewCover(t, i)));
-    const raw = tidyCover(text);
-    if (coverHasOwnFigures(raw)) throw new Error('model wrote its own figures');
-    const bad = coverWordingProblem(raw);
-    if (bad) throw new Error('wording check failed: ' + bad);
-    const filled = fillCover(raw, i);
-    if (!filled) throw new Error('placeholder missing');
-    if (STRAY_PLACEHOLDER.test(filled)) throw new Error('wording check failed: unfilled placeholder');
     const source = sourceOf(reported);
     c.source = source;
+    const raw = tidyCover(text);
+    const reject = (why: string) => { c.rejected = text.slice(0, 1200); return new Error(why); };
+    if (coverHasOwnFigures(raw)) throw reject('model wrote its own figures');
+    const bad = coverWordingProblem(raw);
+    if (bad) throw reject('wording check failed: ' + bad);
+    const filled = fillCover(raw, i);
+    if (!filled) throw reject('placeholder missing');
+    if (STRAY_PLACEHOLDER.test(filled)) throw reject('wording check failed: unfilled placeholder');
     if (source === 'on_device') setWarm('warm');
     endCall(c, 'ok');
     return { value: filled, source, ms: c.totalMs ?? 0, bytes: new TextEncoder().encode(prompt).length, payload: JSON.stringify(payload, null, 2) };
@@ -599,6 +635,10 @@ export const COVER_CLOSING: Record<string, { en: string; sw: string; open: strin
 const closingFor = (i: CoverInput) => COVER_CLOSING[i.requester.toLowerCase()] ?? { open: 'Thank you for getting in touch.', en: 'I hope this answers your request.', sw: 'Ninatumaini muhtasari huu unatosha kujibu ombi lako.' };
 
 export function coverTemplate(i: CoverInput): string {
+  const t = coverTemplateRaw(i);
+  return i.claims.length ? t : t.replace(/:\n\n\s*\n\n/, '.\n\n'); // defensive: never a colon over an empty gap
+}
+function coverTemplateRaw(i: CoverInput): string {
   const bullets = coverBullets(i);
   const c = closingFor(i);
   return i.lang === 'sw'

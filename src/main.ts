@@ -12,7 +12,7 @@ import {
 import { configured, loadFlags, cloudReady, registerProof, lookupProof, DEFAULTS, type Flags } from './lib/firebase';
 import {
   initModels, setSimulateNoNano, onDeviceStatus, downloadNano, pickClaims, pickPayload, scrubRequest, payloadHasNoFigures,
-  coverNote, coverTemplate, coverPayload, coverUsesAI, lastAIError, lastAttemptMs, diag, onDiag, currentRoute, warmNano, onWarmChange, nanoWarmState, firstBudget, type Source, type Mode, type Lang, type CoverInput, type PickInput,
+  coverNote, coverTemplate, coverClaims, coverPayload, coverUsesAI, lastAIError, lastAttemptMs, diag, onDiag, currentRoute, warmNano, onWarmChange, nanoWarmState, firstBudget, type Source, type Mode, type Lang, type CoverInput, type PickInput,
 } from './lib/ai';
 import { InferenceMode } from 'firebase/ai';
 import { icon } from './ui/icons';
@@ -667,13 +667,13 @@ function startDiag() {
     `TunzaSiri diag · ${new Date().toISOString()}`, `chrome ${chrome} · mode ${mode} · route ${currentRoute() ?? 'rules'} · nano ${nano}`,
     `LanguageModel ${diag.lm || 'LanguageModel' in self ? 'yes' : 'no'} · availability ${diag.availability || nano} · warm ${nanoWarmState()}`,
     `warm: create ${diag.warmCreateMs} ms · first prompt ${diag.warmPromptMs} ms${diag.warmError ? ' · error ' + diag.warmError : ''} · sessions new ${diag.creates} / cloned ${diag.clones}`,
-    ...diag.calls.map((c) => `#${c.id} ${c.kind} [${c.route}] session ${c.session ?? '-'} ${c.sessionMs ?? '-'} ms · first words ${c.firstMs ?? '-'} ms · total ${c.totalMs ?? '…'} ms · ${c.chunks} chunks / ${c.chars} chars · ${c.source ?? '-'} · ${c.outcome}`),
+    ...diag.calls.map((c) => `#${c.id} ${c.kind} [${c.route}] session ${c.session ?? '-'} ${c.sessionMs ?? '-'} ms · first words ${c.firstMs ?? '-'} ms · total ${c.totalMs ?? '…'} ms · ${c.chunks} chunks / ${c.chars} chars · ${c.source ?? '-'} · ${c.outcome}${c.rejected ? '\n   rejected text: ' + JSON.stringify(c.rejected) : ''}`),
   ].join('\n');
   const draw = () => {
     box.innerHTML = `<div class="diag-head"><b>AI diagnostics</b><button class="btn ghost sm" id="diagCopy">Copy</button><button class="btn ghost sm" id="diagClose" aria-label="Close diagnostics">×</button></div>
       <table>${row('Chrome', chrome)}${row('Mode / route', `${mode} / ${currentRoute() ?? 'rules'}`)}${row('availability()', diag.availability || nano)}${row('Warm state', nanoWarmState())}
       ${row('Warm session create', diag.warmCreateMs + ' ms')}${row('Warm first prompt', diag.warmPromptMs + ' ms')}${diag.warmError ? row('Warm error', diag.warmError) : ''}${row('Sessions new / cloned', `${diag.creates} / ${diag.clones}`)}</table>
-      <ol class="diag-calls">${diag.calls.map((c) => `<li><b>#${c.id} ${c.kind}</b> <span class="mono">${esc(c.route)}</span><br><span class="mono">session ${c.session ?? '-'} ${c.sessionMs ?? '-'} ms · first words ${c.firstMs ?? '-'} ms · total ${c.totalMs ?? '…'} ms · ${c.chunks} chunks / ${c.chars} chars · ${c.source ?? '-'}</span><br><span class="${c.outcome === 'ok' ? 'ok' : c.outcome === 'running' ? '' : 'bad'}">${esc(c.outcome)}</span></li>`).join('') || '<li>No AI calls yet. Build or Draft note.</li>'}</ol>`;
+      <ol class="diag-calls">${diag.calls.map((c) => `<li><b>#${c.id} ${c.kind}</b> <span class="mono">${esc(c.route)}</span><br><span class="mono">session ${c.session ?? '-'} ${c.sessionMs ?? '-'} ms · first words ${c.firstMs ?? '-'} ms · total ${c.totalMs ?? '…'} ms · ${c.chunks} chunks / ${c.chars} chars · ${c.source ?? '-'}</span><br><span class="${c.outcome === 'ok' ? 'ok' : c.outcome === 'running' ? '' : 'bad'}">${esc(c.outcome)}</span>${c.rejected ? `<details class="diag-raw"><summary>Rejected AI text (stays on this device)</summary><pre>${esc(c.rejected)}</pre></details>` : ''}</li>`).join('') || '<li>No AI calls yet. Build or Draft note.</li>'}</ol>`;
     $('#diagCopy').onclick = () => copy(text(), 'Diagnostics copied.');
     $('#diagClose').onclick = () => box.remove();
   };
@@ -737,8 +737,7 @@ function coverInput(): CoverInput | undefined {
   const pc = checked.find((c) => c.claim.id === 'period')?.claim;
   const period = ((lang === 'sw' ? pc?.displaySw : pc?.display) ?? '').replace(/\s*\(.*$/, '').replace(/,.*$/, '');
   return { requester: preset().label.toLowerCase(), lang, period, hash: shortHash(hash),
-    claims: checked.filter((c) => c.claim.id !== 'period').map((c) => ({ id: c.claim.id, label: c.claim.label, text: c.final,
-      textSw: c.badge === 'unconfirmed' ? `${c.claim.displaySw} (haijathibitishwa)` : c.claim.displaySw })) };
+    claims: coverClaims(checked.map((c) => ({ id: c.claim.id, label: c.claim.label, final: c.final, displaySw: c.claim.displaySw, unconfirmed: c.badge === 'unconfirmed' }))) };
 }
 
 async function cover() {
