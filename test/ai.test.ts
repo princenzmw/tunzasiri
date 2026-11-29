@@ -8,7 +8,7 @@ import { minimizeSelection, pickPayload, pickPrompt, scrubRequest, payloadHasNoF
 
 const txns = parseAll(SAMPLE);
 const rentKey = recurringRecipients(txns, 18000).find((r) => r.party === 'SUNRISE HOMES')!.key;
-const facts = [...computeAll(CLAIMS.map((c) => c.id), { txns, rentKES: 18000, rentMode: 'mpesa', rentParties: [rentKey], incomeLabel: 'salary' }), compute('rent_declared', { txns, rentMode: 'third_party' })!];
+const facts = [...computeAll(CLAIMS.map((c) => c.id), { txns, rentKES: 18000, rentMode: 'mpesa', rentParties: [rentKey], incomeLabel: 'salary', declaredIncome: 48000 }), compute('rent_declared', { txns, rentMode: 'third_party' })!];
 const landlordPreset = PRESETS.find((p) => p.id === 'landlord')!;
 
 describe('AI data minimization and payload scrubbing', () => {
@@ -113,7 +113,7 @@ describe('zero-figure payloads (the privacy rule)', () => {
 
 describe('Kiswahili claim text', () => {
   it('every claim has native displaySw, with the same figures, and no names or numbers from the raw statement', () => {
-    expect(facts.length).toBe(CLAIMS.length);
+    expect(facts.length).toBe(CLAIMS.length - 1); // other_income needs one-off money (the demo has none); covered in quirks tests
     for (const f of facts) {
       expect(f.displaySw.length).toBeGreaterThan(8);
       expect(f.displaySw).not.toBe(f.display);

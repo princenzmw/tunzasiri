@@ -16,9 +16,9 @@ describe('number extraction', () => {
 
 describe('verifier', () => {
   it('accepts a sentence whose figures match the recomputed value', () => {
-    const r = checkSentence(avg, 'I receive about KES 42,500 per month on average over 3 months.', ids);
+    const r = checkSentence(avg, 'I receive about KES 49,000 per month on average over 3 months.', ids);
     expect(r.badge).toBe('verified');
-    expect(r.final).toContain('42,500');
+    expect(r.final).toContain('49,000');
   });
   it('flags an inflated figure and falls back to the computed wording', () => {
     const r = checkSentence(avg, 'I earn KES 65,000 every month.', ids);
@@ -28,7 +28,7 @@ describe('verifier', () => {
   });
   it('flags a wrong percentage', () => {
     const ratio = compute('rent_ratio', { txns, rentKES: 18000 })!;
-    expect(checkSentence(ratio, 'Rent is 42% of income.', ids).badge).toBe('verified');
+    expect(checkSentence(ratio, 'Rent is 37% of income.', ids).badge).toBe('verified');
     expect(checkSentence(ratio, 'Rent is only 20% of income.', ids).badge).toBe('mismatch');
   });
   it('removes names, phone numbers and transaction codes', () => {
@@ -106,7 +106,7 @@ describe('extended PII leak detection and cover note checking', () => {
   it('flags stray numbers and leaks in cover notes while ignoring TS proof IDs', () => {
     const period = compute('period', { txns })!;
     const checked = [checkSentence(period, '', ids), checkSentence(avg, '', ids)];
-    const clean = checkCoverNote('Hello, my average income is KES 42,500 over 3 months. Proof ID: TS-AB12-CD34-EF56.', checked, ids);
+    const clean = checkCoverNote('Hello, my average income is KES 49,000 over 3 months. Proof ID: TS-AB12-CD34-EF56.', checked, ids);
     expect(clean).toEqual({ leaks: [], stray: [] });
 
     const tainted = checkCoverNote('I earn KES 75,000 from KIBO DESIGN STUDIO LTD via 0112345678.', checked, ids);

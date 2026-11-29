@@ -67,7 +67,7 @@ describe('genuine-statement quirks (synthetic)', () => {
   });
 });
 
-describe('income definition: core income by default, money from people opt-in and net (synthetic)', () => {
+describe('income definition: recurring sources by default, the rest shown apart and opt-in (synthetic)', () => {
   // Three full months: sponsor stipend 20,000 on the 3rd; a friend sends 30,000 and 28,000 goes straight back out.
   const rows: R[] = [];
   for (const m of ['03', '04', '05']) {
@@ -79,19 +79,33 @@ describe('income definition: core income by default, money from people opt-in an
   const txns = parseStatement(stmt(rows, 2000));
   const ctx = { txns, from: '2025-03-01', to: '2025-05-31', rentKES: 10000 };
 
-  it('average income defaults to core (sponsor) income; pass-through money from people does not count', () => {
-    expect(compute('avg_income', ctx)!.value).toBe(20000);
-    expect(compute('rent_ratio', ctx)!.value).toBe(50);
+  it('regular income: the sponsor plus a person only NET of what went straight back to them', () => {
+    expect(compute('avg_income', ctx)!.value).toBe(22000); // 20,000 + (30,000 received − 28,000 sent back to the same person)
     expect(compute('regular_payer', ctx)!.value).toBe(20000);
   });
-  it('opted in, money from people counts only net of money sent to people, floored at 0', () => {
-    expect(compute('avg_income', { ...ctx, countPeople: true })!.value).toBe(22000); // 20,000 + (30,000 − 28,000)
-    const out = parseStatement(stmt([
-      ['2025-03-03 09:00:00', 'Business Payment from 300300 - EXAMPLE SCHOLARS FUND via API', 20000],
-      ['2025-03-10 09:00:00', 'Funds received from - 0700***444 PAT TESTER', 1000],
-      ['2025-03-11 09:00:00', 'Customer Transfer to - 0700***555 SAM TESTER', -9000],
-    ], 2000));
-    expect(compute('avg_income', { txns: out, countPeople: true })!.value).toBe(20000); // sent more than received: adds 0, never subtracts
+  it('one-off payments and irregular money from people are shown apart and only count when opted in', () => {
+    const rows2: R[] = [];
+    for (const m of ['03', '04', '05', '06', '07']) rows2.push([`2025-${m}-03 09:00:00`, 'Business Payment from 300300 - EXAMPLE SCHOLARS FUND via API', 20000]);
+    rows2.push(['2025-04-12 09:00:00', 'Business Payment from 300900 - EXAMPLE ONE OFF CLIENT via API', 10000]);
+    rows2.push(['2025-05-12 09:00:00', 'Funds received from - 0700***999 SAM TESTER', 6000]);
+    rows2.push(['2025-05-13 09:00:00', 'Merchant Payment to 400100 - EXAMPLE SHOP', -15000]);
+    const t2 = parseStatement(stmt(rows2, 2000));
+    const c2 = { txns: t2, from: '2025-03-01', to: '2025-07-31' };
+    expect(compute('avg_income', c2)!.value).toBe(20000); // recurring sponsor only
+    const o = compute('other_income', c2)!;
+    expect(o.also).toEqual([2000, 1200, 5]); // 10,000 / 5 one-off; 6,000 / 5 net from people
+    expect(o.display).toMatch(/not counted as regular income/);
+    expect(compute('avg_income', { ...c2, countOneOff: true })!.value).toBe(22000);
+    expect(compute('avg_income', { ...c2, countOneOff: true, countPeople: true })!.value).toBe(23200);
+  });
+  it('declared income sits beside the computed figure with a consistency marker, never replacing it', () => {
+    const ok = compute('income_declared', { ...ctx, declaredIncome: 20000 })!;
+    expect(ok.declared).toBe(true);
+    expect(ok.display).toMatch(/KES 20,000 \(declared by me\)\. Consistent with statement: regular income computed as KES 22,000/);
+    const off = compute('income_declared', { ...ctx, declaredIncome: 40000 })!;
+    expect(off.display).toMatch(/Differs from statement/);
+    expect(compute('avg_income', { ...ctx, declaredIncome: 40000 })!.value).toBe(22000);
+    expect(compute('income_declared', ctx)).toBeUndefined();
   });
   it('surplus uses all real money in and out, labelled as such', () => {
     const s = compute('net_flow', ctx)!; // in 50,000 − out (28,000 + fees + 15,000) per month

@@ -136,7 +136,7 @@ describe('income and surplus count genuine money only', () => {
   it('lender, real layout with no loans at all: "No loans or loan repayments found in 3 months"', () => {
     const ctx = ctxOf('saver');
     expect(ctx.txns.some((t) => t.kind === 'loan_in' || t.kind === 'loan_repay')).toBe(false);
-    expect(compute('loan_repayments', ctx)!.display).toBe('No loans or loan repayments found in 3 months (Fuliza, M-Shwari, KCB M-Pesa, Pay Bill lenders)');
+    expect(compute('loan_repayments', ctx)!.display).toBe('No loans or loan repayments found in 3 months (Fuliza, M-Shwari, KCB M-Pesa, Hustler Fund, app and device lenders)');
     const lender = typicalFor('lender', {});
     const have = new Set(computeAll(lender, ctx).map((c) => c.id));
     expect(lender.filter((id) => !have.has(id))).toEqual(['savings']); // the saver uses no savings product
