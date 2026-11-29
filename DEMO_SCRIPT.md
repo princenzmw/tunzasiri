@@ -1,26 +1,43 @@
-# TunzaSiri demo video script (target 2:55, hard limit 3:00, English, Public on YouTube)
+# TunzaSiri demo video script
 
-> **Narration warning:** the pre-mastered `TunzaSiri_Demo_Voiceover.wav` and `TunzaSiri_Demo_Narration.srt` were cut to the *previous* script (Tab A/Tab B, "Gemini Nano ready"). This script has a different order (Offline Rules + empty Network tab, then Verification Log, then phone QR), so that audio will drift out of sync. Re-record the voice-over from the lines below, or re-time the captions.
+Target **2:50**, hard limit **3:00**. English, uploaded to YouTube as Public. You record it yourself on your laptop.
+Spoken words: about 360. Read the lines at a calm pace; the time column has room for clicks.
+A one-page version to read from while recording is in `docs/TELEPROMPTER.txt`.
 
-**Setup before recording**
-- Desktop Chrome with Gemini Nano ready (`chrome://on-device-internals` shows the model downloaded). 1280×800 or 1920×1080 at 100% zoom, bookmarks bar hidden.
-- **Tab A:** `https://tunzasiri.web.app/` (Nano path). **Tab B:** `https://tunzasiri.web.app/?nonano` (the no-Nano path; same as a phone).
-- DevTools open on a **separate window** or docked and cleared, on the **Network** tab, for the Offline Rules beat.
-- Your phone, unlocked, camera ready for the QR scan (or a second browser window at phone size). Synthetic demo data only.
-- Start from the first view with no mode stored (fresh profile), so the inline mode bar shows **Auto Hybrid**.
+## Before you record
 
-| Time | Screen | Story beat / voice-over |
+1. **Warm up Gemini Nano.** About 10 minutes before recording, open `https://tunzasiri.web.app` in desktop Chrome, pick **Landlord / agent**, click **Demo statement**, then **Build my proof privately** once. This loads the model. Then reload the page so you start clean.
+2. **Expect a real wait.** On your laptop, Nano takes about 9 to 13 seconds to pick facts, even when warm. Never say it is instant.
+3. **Two tabs:**
+   - **Tab A:** `https://tunzasiri.web.app` (Auto Hybrid, uses Nano).
+   - **Tab B:** `https://tunzasiri.web.app/?nonano` (the same app acting as a browser without Nano, like most phones; it uses cloud assist).
+4. **DevTools** in Tab A: press F12, open the **Network** tab, dock it at the bottom, keep it closed until beat 6.
+5. **Screen:** browser at 100% zoom, bookmarks bar hidden, notifications off. Use the synthetic demo data only, never your own statement.
+6. **Phone:** unlocked, camera app open, for beat 4. Ask a friend to film the phone, or mirror the phone screen into the recording.
+
+## Editing rule for the Nano wait
+
+Keep the first 2 seconds of the live timer ("Picking facts on-device… (~N s)"), then cut to a plain title card for 2 seconds:
+**"Gemini Nano working on this laptop: 11 s in real time. Skipped ahead."** Put the real number you saw.
+Then resume on the finished proof card. Never speed up the footage without the card, and never cut a wait without saying so.
+
+## Beats
+
+| Time | Clicks and screen | Voice-over |
 |---|---|---|
-| 0:00–0:15 | Masthead and the privacy-boundary diagram | "Renting a room in Kenya often means forwarding six months of M-Pesa history, everyone you pay, your clinic visits, your church giving, for just three facts. This is TunzaSiri: share the proof, not your whole statement." |
-| 0:15–0:40 | Tab A: **Landlord / agent**, rent `18000`, **Demo statement**, **Build** | **Layer 1, on-device Nano.** "Gemini Nano on this laptop, through Firebase AI Logic, picks only the five facts a landlord needs. It finishes in under a second. The privacy ledger shows zero bytes sent to the cloud, and the latency." |
-| 0:40–1:10 | Tab B (`?nonano`, or a phone): **Auto Hybrid** → **Build** → expand the **Privacy ledger** and **See exact payload**; then **Draft note** in Kiswahili after sealing | **Layer 2, zero-figure cloud.** "Most people don't have Nano. Here cloud assist helps, and this is everything it receives: fact names and descriptions, never 'KES 49,000'. The cover note comes back in Kiswahili with placeholders; my device fills in the verified figures." |
-| 1:10–1:30 | Switch to **Offline Rules**; show the **empty Network tab**; Build | **Offline Rules.** "And with no AI at all, it builds instantly, with literally zero outbound network requests. Look at the Network tab." |
-| 1:30–1:55 | Proof card, **Verification log**, **Kept on this device** counters; untick or tick a fact (the Proof ID changes) → **Seal** | **Deterministic verification and human control.** "Code computes and checks every figure. I choose what to share, and every tick changes the Proof ID. Sealing fixes it and makes the QR." |
-| 1:55–2:10 | Click **Try to fake it** → **Build** | "If someone edits an M-Pesa amount to look richer, the running balance stops adding up, and the card stamps an integrity warning." |
-| 2:10–2:40 | Phone scans the QR on the proof card → recipient card opens; then edit one character in the `#v=` link → **Not valid** | "My landlord scans it: no account, no app. It says 'Unchanged since issued', and is honest that this is not Safaricom certifying the SMS. Change a single character and it says 'Not valid'." |
-| 2:40–2:55 | Closing on the masthead | "On-device Nano first, zero-figure cloud assist for phones, offline rules anytime, and code checking every figure. TunzaSiri: keep your secrets, share the proof." |
+| 0:00–0:15 | Tab A, top of the page: headline and the privacy-boundary diagram. Move the mouse slowly over the diagram. | "I'm a student at USIU, renting in Nairobi. Every landlord asks for six months of my M-Pesa statement. That's everyone I pay, my clinic, my church, all to answer three questions. TunzaSiri shares the proof, not the statement." |
+| 0:15–0:45 | Tab A. Under **AI assist**, show **Auto Hybrid** is selected. Click **Landlord / agent**, type `18000` in **Proposed monthly rent**, click **Demo statement** (synthetic data), click **Build my proof privately**. Keep 2 s of the timer, cut to the title card, resume on the proof card. Point at the six lines, then at the **Privacy ledger** showing **On-device** and **0 B left device**. | "This is synthetic demo data. Gemini Nano runs right here on my laptop, through Firebase AI Logic. It takes about ten seconds, so I've cut the wait. It picked only what a landlord needs: income, steady months, my lowest balance, and rent against income. Plus two lines that are always there: the statement period, and the account holder's name and phone, masked. The ledger says zero bytes left my laptop." |
+| 0:45–1:00 | Open **N more facts you could add**, tick **Average month-end balance**: the Draft ID changes. Untick it: the ID goes back. Point at the **Verification log** (Account holder shows **masked / header**). Click **Seal**. | "AI picks which facts. Code computes every number. I stay in control: each tick changes the proof ID. When I'm happy, I seal it." |
+| 1:00–1:12 | In **Cover note**, choose **Kiswahili**, click **Draft note**. | "It also drafts a polite note. In Kiswahili it uses wording written and checked by people, filled with the same verified facts." |
+| 1:12–1:40 | Scroll to **Share it**. Film the phone camera scanning the big QR on the laptop screen, tap the link. On the phone, show **Unchanged since issued**, the masked account holder, and the line **"Check this matches the ID and phone number of the person who sent it."** | "My landlord just scans it. No app, no account. It checks the proof on the phone, offline, and says unchanged since issued. It also tells them to check the masked name and phone against my ID. And it's honest: this is not a Safaricom certificate." |
+| 1:40–1:52 | Laptop: click **Copy link**, open a new tab, paste it into the address bar, change one letter in the middle of the part after `#v=`, press Enter: the card says **Not valid**. | "If anyone changes even one character, it says not valid." |
+| 1:52–2:15 | Back to Tab A. Under **AI assist**, click **Offline Rules**. Open DevTools **Network**, click the clear button. Click **Try to fake it**, then **Build my proof privately**. Show the **Warning** stamp and the **integrity warning**, then the empty Network list. | "Now, no AI at all. I'll try to fake my statement by raising one salary payment. The running balance no longer adds up, so the card shows a warning. And look at the network tab: nothing was sent. Offline Rules works on any phone, even without data." |
+| 2:15–2:38 | Tab B (`?nonano`). Click **Landlord / agent**, type `18000`, click **Demo statement**, **Build my proof privately**. Show the ledger pill **Cloud · 0 figures**. Click **See exact payload** and scroll the dialog slowly, then **Close**. | "Most phones don't have Nano yet, so cloud assist helps instead. This is everything the cloud receives: fact names and descriptions. No amounts, no names, no phone numbers. My device fills in the figures." |
+| 2:38–2:50 | Tab A, scroll back to the headline. | "Nano on the device first, a cloud that never sees a figure, offline rules for everyone, and code checking every number. TunzaSiri: keep your secrets, share the proof." |
 
-**Tips**
-- Do the Offline Rules beat with the Network tab cleared **after** page load: the only entries are same-origin (`index`, `sw.js`, fonts, icons).
-- If Nano is not ready on the recording machine, say so honestly and use Tab B for Layer 2; do not claim on-device for a call the ledger shows as cloud.
-- Record the phone scan with a second camera or a screen mirror; the printed-PDF QR also scans (Save PDF → print preview).
+## If something goes differently on the day
+
+- **Nano is not ready** (the ledger shows Cloud or Rules in Tab A): say what the ledger shows. Do not call a cloud or rules result on-device.
+- **Nano takes longer than 13 s:** keep the same title card with the real number.
+- **The phone will not scan:** click the small QR on the proof card to open the large one, or move the phone back a little so the whole code fits.
+- **A different fact list:** the AI may pick slightly differently. Describe what is on screen, not this script.

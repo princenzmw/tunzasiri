@@ -4,7 +4,7 @@ import '@fontsource-variable/fraunces/opsz.css';
 import '@fontsource-variable/fraunces/opsz-italic.css';
 import './style.css';
 import { parseAny, lastParse, statementPeriod, type Txn } from './lib/parse';
-import { SAMPLE, SAMPLE_STATEMENT } from './lib/sample';
+import { fakeSalary, SAMPLE, SAMPLE_STATEMENT } from './lib/sample';
 import { holderFromText, type Holder } from './lib/holder';
 import { PRESETS, CLAIMS, computeAll, incomeBreakdown, catOf, keptPrivate, rulesPick, months, typicalFor, recurringRecipients, fullMonths, kes, USER_CONFIRMED, INCOME_LABELS, normIncomeLabel, type ClaimId, type RequesterId, type ClaimValue, type RentMode, type IncomeLabel, type Ctx } from './lib/proof';
 import {
@@ -1209,10 +1209,11 @@ function wire() {
   $('#demoStmt').onclick = () => loadText(SAMPLE_STATEMENT, 'Demo statement (synthetic)');
   $('#tamper').onclick = () => {
     const ta = $<HTMLTextAreaElement>('#sms');
-    const base = ta.value || SAMPLE;
-    const faked = base.replace(/You have received Ksh42,500\.00/, 'You have received Ksh82,500.00').replace(/Funds received from - KIBO DESIGN STUDIO LTD Completed 42500\.00/, 'Funds received from - KIBO DESIGN STUDIO LTD Completed 82500.00');
-    loadText(faked, 'Edited: one salary changed from 42,500 to 82,500');
-    toast('Changed one salary from 42,500 to 82,500. Build to watch the balance check catch it.');
+    const r = fakeSalary(ta.value || SAMPLE);
+    if (!r) { toast('Try to fake it works on the demo data. Click Demo SMS or Demo statement first.'); return; }
+    const f = (n: number) => n.toLocaleString('en-US');
+    loadText(r.text, `Edited: one salary changed from ${f(r.from)} to ${f(r.to)}`);
+    toast(`Changed one salary from ${f(r.from)} to ${f(r.to)}. Build to watch the balance check catch it.`);
   };
   $('#clear').onclick = () => {
     $<HTMLTextAreaElement>('#sms').value = ''; txns = []; proof = undefined; sealed = false;

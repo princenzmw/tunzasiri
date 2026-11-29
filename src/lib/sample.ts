@@ -78,3 +78,25 @@ function build() {
 const built = build();
 export const SAMPLE = built.sms;
 export const SAMPLE_STATEMENT = built.statement;
+
+/**
+ * "Try to fake it": raise the first salary from the synthetic employer by KES 40,000, in either demo format (SMS or
+ * statement), leaving every running balance as printed, so the balance chain catches it. Undefined when the text
+ * holds no demo salary (the user's own data is never edited).
+ */
+export function fakeSalary(text: string): { text: string; from: number; to: number } | undefined {
+  const sms = /(You have received Ksh)(\d{1,3}(?:,\d{3})*)\.00( from KIBO DESIGN STUDIO LTD)/g;
+  const stmt = /(KIBO DESIGN STUDIO LTD via API\. Original conversation ID is \w+ Completed )(\d+)()\.00/g;
+  for (const re of [sms, stmt]) {
+    const ms = [...text.matchAll(re)];
+    // Not the very first transaction: it has no earlier balance to disagree with. The second month's salary does.
+    const m = ms[1] ?? ms[0];
+    if (!m || m.index === undefined) continue;
+    const from = Number(m[2].replace(/,/g, ''));
+    const to = from + 40000;
+    const shown = re === sms ? to.toLocaleString('en-US') : String(to);
+    const edited = `${m[1]}${shown}.00${m[3]}`;
+    return { text: text.slice(0, m.index) + edited + text.slice(m.index + m[0].length), from, to };
+  }
+  return undefined;
+}
