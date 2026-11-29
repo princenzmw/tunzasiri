@@ -499,3 +499,8 @@ dialog[open] { animation: pop .25s cubic-bezier(.2,.8,.2,1.1); }
 .diag-sec { margin: 10px 0 4px; font-weight: 650; } .diag-sec small { font-weight: 400; color: var(--muted); margin-left: 6px; }
 .inc-opts .fine.inc-rule { padding-left: 0; display: flex; gap: 8px; align-items: flex-start; margin: 0 0 6px; }
 .inc-opts .fine.inc-rule svg { flex: none; width: 16px; height: 16px; margin-top: 2px; }
+/* Account holder: read from the statement header (masked), so it gets its own neutral badge, not "Verified". */
+.badge.header { background: var(--cloud-soft); color: var(--cloud); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--cloud) 30%, transparent); }
+.callout.holder-check { background: var(--brand-soft); color: var(--ink2); border: 1px solid color-mix(in oklab, var(--brand) 25%, transparent); }
+.callout.holder-check svg { flex: none; width: 20px; height: 20px; color: var(--brand); margin-top: 1px; }
+.callout.holder-check b { color: var(--ink); font-weight: 600; }

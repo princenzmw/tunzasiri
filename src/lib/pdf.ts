@@ -28,11 +28,22 @@ export function pagesToText(pages: PdfItem[][]): string {
     const l = score(text);
     const useLayout = l.n > 0 && (l.breaks <= p.breaks || p.n < l.n * 0.9);
     lastLayout = { ...stats, mode: useLayout ? 'layout' : 'text', layoutBreaks: l.breaks, textBreaks: p.breaks };
-    if (useLayout) return text;
+    if (useLayout) return headerLines(plain) + text;
     return plain;
   }
   lastLayout = { ...stats, mode: 'text', textBreaks: p.breaks };
   return plain;
+}
+
+/**
+ * The rebuilt table drops page headers, so the two holder lines (Customer Name, Mobile Number) are carried over from
+ * page 1 for the on-device account-holder fact. They stay in this tab; only masked forms ever reach a proof.
+ */
+function headerLines(plain: string): string {
+  const head = plain.slice(0, 6000);
+  const n = head.match(/Customer\s*Name\s*:?[ \t]*(.+?)(?=\s+(?:Mobile\s*Number|Email\s*Address|Statement\s*Period|Request\s*Date)\b|\s*\n|$)/i)?.[1]?.trim();
+  const p = head.match(/Mobile\s*Number\s*:?\s*(\+?[\d*][\d* ]{7,16}[\d*])/i)?.[1]?.trim();
+  return (n ? `Customer Name: ${n}\n` : '') + (p ? `Mobile Number: ${p}\n` : '');
 }
 
 export async function pdfText(file: File, password?: string): Promise<string> {

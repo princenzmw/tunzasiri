@@ -2,9 +2,10 @@
 // from parsed transactions, so the AI can choose and phrase claims but never invent numbers.
 import type { Txn } from './parse';
 import { categoryOf, type Category } from './services';
+import { holderText, type Holder } from './holder';
 
 export type ClaimId =
-  | 'period' | 'avg_income' | 'min_income' | 'income_months' | 'regular_payer' | 'income_source'
+  | 'period' | 'account_holder' | 'avg_income' | 'min_income' | 'income_months' | 'regular_payer' | 'income_source'
   | 'rent_paid' | 'rent_declared' | 'rent_ratio' | 'min_end_balance' | 'avg_end_balance' | 'lowest_balance'
   | 'loan_repayments' | 'savings' | 'net_flow' | 'other_income' | 'income_declared';
 
@@ -32,6 +33,8 @@ export interface Ctx {
   countOneOff?: boolean;
   /** Declared by the user: their own monthly income figure. Shown beside the computed figure, never instead of it. */
   declaredIncome?: number;
+  /** Masked account holder from the statement header (never the raw name or number). */
+  holder?: Holder;
 }
 export interface ClaimValue {
   id: ClaimId;
@@ -50,6 +53,7 @@ export interface ClaimValue {
 export interface ClaimDef { id: ClaimId; label: string; describe: string; needs?: 'rentKES' | 'rentChoice' | 'declared'; userConfirmed?: boolean }
 export const CLAIMS: ClaimDef[] = [
   { id: 'period', label: 'Statement period', describe: 'which months the evidence covers' },
+  { id: 'account_holder', label: 'Account holder', describe: 'the masked name and phone printed on the statement header' },
   { id: 'avg_income', label: 'Average monthly income', describe: 'average regular income per full month: salary, stipend, sponsor or business payers who paid in at least 6 of 10 months' },
   { id: 'min_income', label: 'Lowest monthly income', describe: 'income in the weakest full month' },
   { id: 'income_months', label: 'Steady income months', describe: 'full months with income of at least 60% of the usual month' },
@@ -284,7 +288,7 @@ export function reconciles(txns: Txn[]): boolean {
 
 /** Unit of each claim's headline value (lets compact proofs drop it and rebuild it exactly). */
 export const UNIT: Record<ClaimId, ClaimValue['unit']> = {
-  period: 'months', avg_income: 'KES', min_income: 'KES', income_months: 'months', regular_payer: 'KES', income_source: 'months',
+  period: 'months', account_holder: 'count', avg_income: 'KES', min_income: 'KES', income_months: 'months', regular_payer: 'KES', income_source: 'months',
   rent_paid: 'months', rent_declared: 'count', rent_ratio: '%', min_end_balance: 'KES', avg_end_balance: 'KES', lowest_balance: 'KES', loan_repayments: 'months',
   savings: 'KES', net_flow: 'KES', other_income: 'KES', income_declared: 'KES',
 };
@@ -310,6 +314,11 @@ export function compute(id: ClaimId, ctx: Ctx): ClaimValue | undefined {
       return { ...base, value: k, unit: 'months', also: [txns.length, n], rounding: 1, rows: txns.map((t) => t.code),
         display: `${monthName(a[0])} – ${monthName(a[k - 1])} (${k} month${k > 1 ? 's' : ''}, ${txns.length} transactions checked)`,
         displaySw: `${monthNameSw(a[0])} – ${monthNameSw(a[k - 1])} (miezi ${k}, miamala ${txns.length} imekaguliwa)` };
+    }
+    case 'account_holder': {
+      const h: Holder = ctx.holder ?? { source: txns.length && txns.every((t) => t.source === 'sms') ? 'sms' : 'none' };
+      const t = holderText(h);
+      return { ...base, value: t.digits[0] ?? 0, unit: 'count', also: t.digits.slice(1), rounding: 1, rows: [], display: t.en, displaySw: t.sw };
     }
     case 'avg_income':
       return inc.rows.length ? { ...base, value: avgInc, unit: 'KES', also: [n], rows: inc.rows, display: `${kes(avgInc)} received per month on average over ${over} (${incWhat})`, displaySw: `Wastani wa ${kes(avgInc)} kwa mwezi kwa ${overSw} (${extras.length ? 'kipato cha kawaida na vingine nilivyochagua' : 'vyanzo vya kawaida'})` } : undefined;

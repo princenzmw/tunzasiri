@@ -4,6 +4,7 @@ import '@fontsource-variable/fraunces/opsz-italic.css';
 import './style.css';
 import { parseAny, lastParse, statementPeriod, type Txn } from './lib/parse';
 import { SAMPLE, SAMPLE_STATEMENT } from './lib/sample';
+import { holderFromText, type Holder } from './lib/holder';
 import { PRESETS, CLAIMS, computeAll, incomeBreakdown, catOf, keptPrivate, rulesPick, months, typicalFor, recurringRecipients, fullMonths, kes, USER_CONFIRMED, INCOME_LABELS, normIncomeLabel, type ClaimId, type RequesterId, type ClaimValue, type RentMode, type IncomeLabel, type Ctx } from './lib/proof';
 import {
   checkSentence, markUnconfirmed, checkCoverNote, identifiers, balanceChain, breakKind, commit, proofHash, shortHash,
@@ -39,6 +40,7 @@ let downloading = false;
 const simulatedNoNano = q0.has('nonano');
 let requester: RequesterId = 'landlord';
 let txns: Txn[] = [];
+let holder: Holder = { source: 'none' };
 let all: ClaimValue[] = [];
 let ids: string[] = [];
 let chain: ReturnType<typeof balanceChain> = { checked: 0, breaks: [] };
@@ -76,6 +78,9 @@ const SRC: Record<Source, { label: string; short: string; cls: string; ic: strin
   in_cloud: { label: 'Cloud assist · names only, zero figures', short: 'Cloud · 0 figures', cls: 'cloud', ic: 'cloud' },
   rules: { label: 'Built-in rules · no AI', short: 'Rules', cls: 'neutral', ic: 'ruler' },
 };
+/** Always in every proof: the statement period and the masked account holder. */
+const ALWAYS = new Set<ClaimId>(['period', 'account_holder']);
+const HOLDER_BADGE = ['From statement header', 'header'] as const;
 const BADGE = {
   verified: ['Verified', 'ok'], no_figures: ['Verified', 'ok'], mismatch: ['Corrected', 'warn'],
   leak: ['Identifier removed', 'bad'], unconfirmed: ['Unconfirmed', 'bad'], declared: ['Declared by me', 'declared'],
@@ -512,6 +517,10 @@ async function build(quiet = false) {
   $('#parsed').innerHTML = `${txns.length} transactions (${smsN} SMS, ${txns.length - smsN} statement rows) · ${months(txns).length} months · ` +
     (bk === 'unread' ? `<span class="badge warn">${icon('alert')} Could not fully read ${chain.breaks.length} row${chain.breaks.length > 1 ? 's' : ''}</span>`
       : bk === 'edited' ? `<span class="badge bad">${icon('alert')} Balance chain broken at ${chain.breaks.length} point(s)</span>` : `<span class="badge ok">${icon('check')} Balance chain intact</span>`);
+  // Account holder: masked on this device from the statement header; SMS carry no header.
+  holder = txns.some((t) => t.source !== 'sms') ? holderFromText(text) : { source: 'sms' };
+  if (holder.source !== 'sms' && (!holder.name || !holder.phone))
+    $('#parsed').innerHTML += ` <span class="badge warn">${icon('alert')} Statement header: ${!holder.name && !holder.phone ? 'account holder name and phone' : !holder.name ? 'account holder name' : 'mobile number'} not found</span>`;
   $('#parsed').className = 'parsed';
 
   const period = statementPeriod(text);
@@ -523,6 +532,7 @@ async function build(quiet = false) {
     countPeople: !!document.querySelector<HTMLInputElement>('#countPeople')?.checked,
     countOneOff: !!document.querySelector<HTMLInputElement>('#countOneOff')?.checked,
     declaredIncome: requester === 'custom' ? undefined : num('#incomeDeclared') || undefined,
+    holder,
   };
   const req = $<HTMLInputElement>('#req').value.trim();
   all = computeAll(CLAIMS.map((c) => c.id), ctx);
@@ -531,7 +541,7 @@ async function build(quiet = false) {
   const thin = (id: ClaimId) => id === 'min_end_balance' && (all.find((c) => c.id === id)?.value ?? 0) < 500;
   typicalNow = typicalFor(requester, ctx).filter((id) => have0.has(id) && !thin(id));
   // The AI sees fact names only, and never the user-confirmed ones (rent recipient, declared facts): those are the user's call.
-  const aiFacts = all.filter((c) => !USER_CONFIRMED.has(c.id));
+  const aiFacts = all.filter((c) => !USER_CONFIRMED.has(c.id) && !ALWAYS.has(c.id));
   const aiTypical = typicalNow.filter((id) => !USER_CONFIRMED.has(id));
   const confirmed = typicalNow.filter((id) => USER_CONFIRMED.has(id));
   ids = identifiers(txns);
@@ -597,7 +607,7 @@ async function build(quiet = false) {
   picked = [...picked, ...confirmed];
   const have = new Set(all.map((c) => c.id));
   aiPicked = new Set(picked.filter((id) => have.has(id)));
-  selected = new Set(['period', ...aiPicked].filter((id) => have.has(id as ClaimId)) as ClaimId[]);
+  selected = new Set(['period', 'account_holder', ...aiPicked].filter((id) => have.has(id as ClaimId)) as ClaimId[]);
   if (!withheld.length) withheld = ['who you send money to and receive it from', 'individual transactions and dates', 'health, faith and personal spending'];
   sealed = false;
   $('#results').hidden = false;
@@ -643,7 +653,7 @@ function renderProof() {
   if (!proof) return;
   const warned = proof.integrity.chainBreaks > 0;
   const bk = breakKind(proof.integrity.chainBreaks, proof.integrity.chainChecked);
-  const extra = [...selected].filter((id) => id !== 'period' && !aiPicked.has(id) && !typicalNow.includes(id));
+  const extra = [...selected].filter((id) => !ALWAYS.has(id) && !aiPicked.has(id) && !typicalNow.includes(id));
   $('#draftState').innerHTML = sealed ? `${icon('lock')} Sealed` : 'Draft · choose what to share';
   $('#draftState').className = `state ${sealed ? 'ok' : ''}`;
   const row = (d: (typeof CLAIMS)[number]) => {
@@ -660,8 +670,8 @@ function renderProof() {
         : 'Not found in this statement';
       return `<li class="fact off disabled"><label><input type="checkbox" disabled /><span class="box" aria-hidden="true"></span><span class="fact-txt"><small>${esc(d.label)}</small><span class="muted">${why}</span></span></label></li>`;
     }
-    const badge = c ? BADGE[c.badge] : undefined;
-    const locked = d.id === 'period';
+    const badge = d.id === 'account_holder' ? HOLDER_BADGE : c ? BADGE[c.badge] : undefined;
+    const locked = ALWAYS.has(d.id);
     const reason = reasons.get(d.id);
     return `<li class="fact ${on ? 'on' : 'off'}"><label>
       ${sealed ? '' : `<input type="checkbox" data-claim="${d.id}" ${on ? 'checked' : ''} ${locked ? 'disabled' : ''} aria-describedby="fx-${d.id}" />`}
@@ -939,6 +949,7 @@ function stmtCheck(): [string, string][] {
   for (const t of txns) kinds[t.kind] = (kinds[t.kind] ?? 0) + 1;
   out.push(['Kinds', Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(' · ')]);
   const fm = fullMonths(txns, statementPeriod($<HTMLTextAreaElement>('#sms').value)?.from, statementPeriod($<HTMLTextAreaElement>('#sms').value)?.to);
+  out.push(['Account holder', holder.source === 'sms' ? 'not in source (SMS)' : `name ${holder.name ? 'found' : 'not found'} · phone ${holder.phone ? 'found' : 'not found'} (masked on device)`]);
   out.push(['Months', `${fm.all.length} in period · ${fm.full.length} full · ${fm.partial.length} partial edge month(s) left out of monthly figures`]);
   const bk = breakKind(chain.breaks.length, chain.checked);
   out.push(['Balance chain', `${chain.checked} links checked · ${chain.breaks.length} break(s)${chain.breaks.length ? ` · reads as ${bk === 'unread' ? 'reader limit' : 'possible edit'}` : ''}`]);
@@ -1086,7 +1097,8 @@ function verdictHtml(r: VerifyResult, rec: Awaited<ReturnType<typeof lookupProof
   }
   const p = r.proof!;
   return `<div class="verdict ok"><span class="v-ic">${icon('check')}</span><div><b>Unchanged since issued</b><p>Every figure matches Proof ID <span class="mono">${shortHash(r.hash!)}</span>.</p></div></div>
-    <ul class="facts r-facts">${p.claims.map((c) => `<li class="fact on"><span class="tick" aria-hidden="true">${icon('check')}</span><span class="fact-txt"><small>${esc(c.label)}</small><span class="val">${esc(c.text)}</span></span>${c.badge === 'unconfirmed' ? '<span class="badge bad">Unconfirmed</span>' : c.badge === 'declared' ? '<span class="badge declared">Declared by sender</span>' : ''}</li>`).join('')}</ul>
+    <ul class="facts r-facts">${p.claims.map((c) => `<li class="fact on"><span class="tick" aria-hidden="true">${icon('check')}</span><span class="fact-txt"><small>${esc(c.label)}</small><span class="val">${esc(c.text)}</span></span>${c.id === 'account_holder' ? '<span class="badge header">From statement header</span>' : c.badge === 'unconfirmed' ? '<span class="badge bad">Unconfirmed</span>' : c.badge === 'declared' ? '<span class="badge declared">Declared by sender</span>' : ''}</li>`).join('')}${p.claims.some((c) => c.id === 'account_holder') ? '' : `<li class="fact off"><span class="tick" aria-hidden="true">${icon('info')}</span><span class="fact-txt"><small>Account holder</small><span class="val muted">Account holder: not included (older proof)</span></span></li>`}</ul>
+    <p class="callout holder-check">${icon('idcard')}<span><b>Check this matches the ID and phone number of the person who sent it.</b> The name and number are masked as printed on the statement header.</span></p>
     <dl class="r-meta"><div><dt>Prepared for</dt><dd>${esc(p.requester.label)}</dd></div><div><dt>Issued</dt><dd>${esc(p.issued)}</dd></div>
       <div><dt>Balance chain</dt><dd>${p.integrity.chainBreaks ? (breakKind(p.integrity.chainBreaks, p.integrity.chainChecked) === 'unread' ? `<span class="badge warn">${p.integrity.chainBreaks} row(s) not fully read</span>` : `<span class="badge bad">${p.integrity.chainBreaks} break(s)</span>`) : `Intact · ${p.integrity.transactions} transactions`}</dd></div>
       <div><dt>Registry</dt><dd id="regLine">${regLine || '…'}</dd></div></dl>

@@ -492,6 +492,8 @@ export interface SealedForCover { id: string; label: string; final: string; disp
 export function coverClaims(sealed: SealedForCover[]): CoverClaim[] {
   return sealed.map((c) => c.id === 'period'
     ? { id: c.id, label: c.label, text: `Statement period: ${c.final}`, textSw: `Kipindi cha taarifa: ${c.displaySw}` }
+    : c.id === 'account_holder'
+    ? { id: c.id, label: c.label, text: `Account holder: ${c.final}`, textSw: `Mwenye akaunti: ${c.displaySw}` }
     : { id: c.id, label: c.label, text: c.final, textSw: c.unconfirmed ? `${c.displaySw} (haijathibitishwa)` : c.displaySw });
 }
 

@@ -71,7 +71,7 @@ function build() {
       }
     });
   }
-  const header = 'M-PESA STATEMENT (SYNTHETIC DEMO)\nCustomer Name: DEMO USER\nStatement Period: 01 Sep 2026 - 30 Nov 2026\nReceipt No. Completion Time Details Transaction Status Paid In Withdrawn Balance\n';
+  const header = 'M-PESA STATEMENT (SYNTHETIC DEMO)\nCustomer Name: AMANI WANJIRU\nMobile Number: 0712 345 512\nStatement Period: 01 Sep 2026 - 30 Nov 2026\nReceipt No. Completion Time Details Transaction Status Paid In Withdrawn Balance\n';
   return { sms: sms.join('\n'), statement: header + stmt.join('\n') };
 }
 
