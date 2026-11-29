@@ -169,8 +169,10 @@ describe('rent is user-confirmed, never guessed', () => {
   });
   it('income source is declared, with the regular-sender count computed', () => {
     const ctx = ctxOf('student');
-    const s = compute('income_source', { ...ctx, incomeLabel: 'stipend' })!;
-    expect(s.display).toBe('Main income: Stipend / scholarship (declared by me); from 1 regular sender in 10 of 10 months');
+    const s = compute('income_source', { ...ctx, incomeLabel: 'sponsor' })!;
+    expect(s.display).toBe('Main income: Sponsor / scholarship (declared by me); from 1 regular sender in 10 of 10 months');
+    expect(s.displaySw).toMatch(/Mfadhili \/ ufadhili wa masomo/);
+    expect(compute('income_source', { ...ctx, incomeLabel: 'stipend' as any })!.display).toBe(s.display); // old value still maps
     expect(s.declared).toBe(true);
   });
   it('every preset still has facts for someone with no rent or loan history', () => {

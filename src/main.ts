@@ -4,7 +4,7 @@ import '@fontsource-variable/fraunces/opsz-italic.css';
 import './style.css';
 import { parseAny, lastParse, statementPeriod, type Txn } from './lib/parse';
 import { SAMPLE, SAMPLE_STATEMENT } from './lib/sample';
-import { PRESETS, CLAIMS, computeAll, incomeBreakdown, catOf, keptPrivate, rulesPick, months, typicalFor, recurringRecipients, fullMonths, kes, USER_CONFIRMED, INCOME_LABELS, type ClaimId, type RequesterId, type ClaimValue, type RentMode, type IncomeLabel, type Ctx } from './lib/proof';
+import { PRESETS, CLAIMS, computeAll, incomeBreakdown, catOf, keptPrivate, rulesPick, months, typicalFor, recurringRecipients, fullMonths, kes, USER_CONFIRMED, INCOME_LABELS, normIncomeLabel, type ClaimId, type RequesterId, type ClaimValue, type RentMode, type IncomeLabel, type Ctx } from './lib/proof';
 import {
   checkSentence, markUnconfirmed, checkCoverNote, identifiers, balanceChain, breakKind, commit, proofHash, shortHash,
   verifyExport, sniffProofFile, verifyProof, decodeCompact, proofLink, type Checked, type Proof, type VerifyResult,
@@ -518,7 +518,7 @@ async function build(quiet = false) {
   const ctx: Ctx = {
     txns, rentKES: num('#rent'), loanKES: num('#loan'), from: period?.from, to: period?.to,
     rentMode: requester === 'landlord' ? rentMode : undefined, rentParties: [...rentParties],
-    incomeLabel: requester === 'custom' ? undefined : ($<HTMLSelectElement>('#incomeLabel').value as IncomeLabel) || undefined,
+    incomeLabel: requester === 'custom' ? undefined : normIncomeLabel($<HTMLSelectElement>('#incomeLabel').value),
     countDeposits: !!document.querySelector<HTMLInputElement>('#countDep')?.checked, countBank: !!document.querySelector<HTMLInputElement>('#countBank')?.checked,
     countPeople: !!document.querySelector<HTMLInputElement>('#countPeople')?.checked,
     countOneOff: !!document.querySelector<HTMLInputElement>('#countOneOff')?.checked,

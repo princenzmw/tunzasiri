@@ -10,9 +10,11 @@ export type ClaimId =
 
 export type RequesterId = 'landlord' | 'lender' | 'employer' | 'custom';
 export type RentMode = 'mpesa' | 'third_party' | 'first_time';
-export type IncomeLabel = 'salary' | 'stipend' | 'business' | 'family' | 'other';
+export type IncomeLabel = 'salary' | 'sponsor' | 'business' | 'family' | 'other';
+/** Older builds used 'stipend' for the sponsor option: map it so saved choices and old inputs still work. */
+export const normIncomeLabel = (v?: string): IncomeLabel | undefined => (v === 'stipend' ? 'sponsor' : (v as IncomeLabel) || undefined);
 export const INCOME_LABELS: Record<IncomeLabel, { en: string; sw: string }> = {
-  salary: { en: 'Salary', sw: 'Mshahara' }, stipend: { en: 'Stipend / scholarship', sw: 'Posho / ufadhili wa masomo' },
+  salary: { en: 'Salary', sw: 'Mshahara' }, sponsor: { en: 'Sponsor / scholarship', sw: 'Mfadhili / ufadhili wa masomo' },
   business: { en: 'Business', sw: 'Biashara' }, family: { en: 'Family support', sw: 'Msaada wa familia' }, other: { en: 'Other', sw: 'Nyingine' },
 };
 
@@ -329,7 +331,7 @@ export function compute(id: ClaimId, ctx: Ctx): ClaimValue | undefined {
     }
     case 'income_source': {
       if (!ctx.incomeLabel) return undefined;
-      const L = INCOME_LABELS[ctx.incomeLabel];
+      const L = INCOME_LABELS[normIncomeLabel(ctx.incomeLabel)!];
       const best = topSource(inc, n);
       return { ...base, value: best?.months ?? 0, unit: 'months', also: best ? [best.months, n] : [n], rounding: 1, rows: best?.rows ?? [], declared: true,
         display: `Main income: ${L.en} (declared by me)${best ? `; from 1 regular sender in ${best.months} of ${n} months` : ''}`,
