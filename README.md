@@ -49,6 +49,7 @@ The user picks **Auto Hybrid** (default), **On-Device Only** or **Offline Rules*
 - **Placeholders for the cover note** (`fillCover`); a note with invented figures or missing tokens is replaced by the verified template.
 - **Balance-chain check:** `previous ± amount − fee = new balance`; an edited amount marks the card **Integrity warning** and affected facts **Unconfirmed**. Rows are ordered by date, time, seconds and balance continuity, and newest-first statements are normalised, so honest statements never show false breaks.
 - **SHA-256 Proof ID** over canonical JSON; the compact QR/link codec (native `CompressionStream('deflate-raw')`, no library, 4 KB decode cap) is lossless, so the recipient recomputes the exact hash.
+- **Fast first screen.** The Firebase SDK is its own chunk, loaded on first use (Offline Rules never loads it), and pdf.js loads only when a PDF is opened, so the first download is about 65 kB of gzipped JavaScript. Lighthouse mobile on the live site: Performance 94 to 98, Accessibility 100, Best Practices 100. Motion is CSS only (transform and opacity) and switches off under reduced motion; the border beam and number ticker follow Magic UI's look, with no code copied.
 
 ## Firebase products used
 - **Firebase AI Logic** (`firebase/ai`): hybrid inference modes, `initializeDeviceModel` with progress, JSON `responseConstraint` (Nano) and `responseSchema` (cloud), streaming, `inferenceSource` reporting.
