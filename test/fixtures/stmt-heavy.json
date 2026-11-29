@@ -1,0 +1,541 @@
+{
+ "rows": 106,
+ "services": 71,
+ "period": [
+  "2025-01-01",
+  "2025-06-30"
+ ],
+ "salary": 30000,
+ "truth": [
+  {
+   "receipt": "TA2LI3ERUW",
+   "svc": "salary",
+   "cat": "income"
+  },
+  {
+   "receipt": "TAFWS4B8G3",
+   "svc": "fuliza_draw",
+   "cat": "loan_in"
+  },
+  {
+   "receipt": "TAS4GLD2TH",
+   "svc": "fuliza_repay",
+   "cat": "loan_repay"
+  },
+  {
+   "receipt": "TAGCHUPZC4",
+   "svc": "pb_hustler",
+   "cat": "loan_repay"
+  },
+  {
+   "receipt": "TA9004DQC2",
+   "svc": "pb_bet",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TATDQ1TE7C",
+   "svc": "b2c_bet",
+   "cat": "betting_in"
+  },
+  {
+   "receipt": "TA4918THR0",
+   "svc": "global_in",
+   "cat": "person_in"
+  },
+  {
+   "receipt": "TA1N8BRBM9",
+   "svc": "chg_send",
+   "cat": "charge"
+  },
+  {
+   "receipt": "TAE96YCQYD",
+   "svc": "chg_other",
+   "cat": "charge"
+  },
+  {
+   "receipt": "TAKD4671UC",
+   "svc": "fuliza_paybill",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TAR11AAD7E",
+   "svc": "mshwari_dep",
+   "cat": "savings_out"
+  },
+  {
+   "receipt": "TAOR5EJ1DF",
+   "svc": "mmf_in",
+   "cat": "savings_in"
+  },
+  {
+   "receipt": "TAA8ISN9ZV",
+   "svc": "global_out",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TARJ4DWKJQ",
+   "svc": "b2c_lender",
+   "cat": "loan_in"
+  },
+  {
+   "receipt": "TAGVCAFD5S",
+   "svc": "agent_dep",
+   "cat": "self_in"
+  },
+  {
+   "receipt": "TAY2F8NQRZ",
+   "svc": "send",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TA1G3PJ554",
+   "svc": "pb_sacco",
+   "cat": "savings_out"
+  },
+  {
+   "receipt": "TAL61819R0",
+   "svc": "pb_tv",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TB2SSO5N0U",
+   "svc": "salary",
+   "cat": "income"
+  },
+  {
+   "receipt": "TBZLCYFM2B",
+   "svc": "fuliza_draw",
+   "cat": "loan_in"
+  },
+  {
+   "receipt": "TB6VUYCAZV",
+   "svc": "fuliza_repay",
+   "cat": "loan_repay"
+  },
+  {
+   "receipt": "TBX3JF8CSW",
+   "svc": "pb_hustler",
+   "cat": "loan_repay"
+  },
+  {
+   "receipt": "TB8DZCQW4B",
+   "svc": "pb_bet",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TB0FO94CAB",
+   "svc": "b2c_bet",
+   "cat": "betting_in"
+  },
+  {
+   "receipt": "TB2B2337W3",
+   "svc": "global_in",
+   "cat": "person_in"
+  },
+  {
+   "receipt": "TBTYCT9NZG",
+   "svc": "chg_paybill",
+   "cat": "charge"
+  },
+  {
+   "receipt": "TBRT1LQGU7",
+   "svc": "rev_utility",
+   "cat": "reversal"
+  },
+  {
+   "receipt": "TBNXUHZHW9",
+   "svc": "fuliza_airtime",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TBLYMXGS2H",
+   "svc": "mshwari_wd",
+   "cat": "savings_in"
+  },
+  {
+   "receipt": "TBMIFY3SQK",
+   "svc": "mmf_out",
+   "cat": "savings_out"
+  },
+  {
+   "receipt": "TBI7RYKGAK",
+   "svc": "offnet_in",
+   "cat": "self_in"
+  },
+  {
+   "receipt": "TBPSWY52Y2",
+   "svc": "b2c_bank",
+   "cat": "self_in"
+  },
+  {
+   "receipt": "TBTR66N5P1",
+   "svc": "atm_wd",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TBAV8P5YAC",
+   "svc": "recv",
+   "cat": "person_in"
+  },
+  {
+   "receipt": "TBL8XV4MFQ",
+   "svc": "pb_kplc",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TB6FRKMD6J",
+   "svc": "pb_airtime",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TC2GPAVSPH",
+   "svc": "salary",
+   "cat": "income"
+  },
+  {
+   "receipt": "TCWB7RVPAB",
+   "svc": "fuliza_draw",
+   "cat": "loan_in"
+  },
+  {
+   "receipt": "TC0RKT5SSV",
+   "svc": "fuliza_repay",
+   "cat": "loan_repay"
+  },
+  {
+   "receipt": "TC5BXUZF32",
+   "svc": "pb_hustler",
+   "cat": "loan_repay"
+  },
+  {
+   "receipt": "TCJ8BTDGWZ",
+   "svc": "pb_bet",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TCRITQNOQN",
+   "svc": "b2c_bet",
+   "cat": "betting_in"
+  },
+  {
+   "receipt": "TCERK280LR",
+   "svc": "global_in",
+   "cat": "person_in"
+  },
+  {
+   "receipt": "TC0I2B8U1V",
+   "svc": "chg_withdraw",
+   "cat": "charge"
+  },
+  {
+   "receipt": "TC4PDH09IR",
+   "svc": "rev_send_in",
+   "cat": "reversal"
+  },
+  {
+   "receipt": "TC2KI1EMVR",
+   "svc": "mshwari_loan",
+   "cat": "loan_in"
+  },
+  {
+   "receipt": "TC8ROG3BAN",
+   "svc": "kcb_loan",
+   "cat": "loan_in"
+  },
+  {
+   "receipt": "TC2JQDK74D",
+   "svc": "lmm",
+   "cat": "loan_repay"
+  },
+  {
+   "receipt": "TC8QEN8G17",
+   "svc": "offnet_out",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TC617EZ8SA",
+   "svc": "b2c_remit",
+   "cat": "person_in"
+  },
+  {
+   "receipt": "TCKPO0GAX9",
+   "svc": "agent_wd",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TCRYZY2BZP",
+   "svc": "pochi_out",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TCN2E7347H",
+   "svc": "pb_water",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TCV6TYDYAS",
+   "svc": "pb_religion",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TDALDJEYS1",
+   "svc": "salary",
+   "cat": "income"
+  },
+  {
+   "receipt": "TD3ZVS1PNO",
+   "svc": "fuliza_draw",
+   "cat": "loan_in"
+  },
+  {
+   "receipt": "TDAHWOPDF5",
+   "svc": "fuliza_repay",
+   "cat": "loan_repay"
+  },
+  {
+   "receipt": "TD2M6U0F8Q",
+   "svc": "pb_hustler",
+   "cat": "loan_repay"
+  },
+  {
+   "receipt": "TDECCA12JK",
+   "svc": "pb_bet",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TD6I63OQOM",
+   "svc": "b2c_bet",
+   "cat": "betting_in"
+  },
+  {
+   "receipt": "TDZY9ELT29",
+   "svc": "global_in",
+   "cat": "person_in"
+  },
+  {
+   "receipt": "TD3D1HPCAP",
+   "svc": "chg_merchant",
+   "cat": "charge"
+  },
+  {
+   "receipt": "TD5KBYKDH5",
+   "svc": "rev_out",
+   "cat": "reversal"
+  },
+  {
+   "receipt": "TD6RRYMN2Y",
+   "svc": "mshwari_repay",
+   "cat": "loan_repay"
+  },
+  {
+   "receipt": "TD5U34IXUF",
+   "svc": "kcb_repay",
+   "cat": "loan_repay"
+  },
+  {
+   "receipt": "TDHO8B88OW",
+   "svc": "okoa",
+   "cat": "loan_repay"
+  },
+  {
+   "receipt": "TDKBA0ISKA",
+   "svc": "bank_in_txt",
+   "cat": "self_in"
+  },
+  {
+   "receipt": "TDOQ8S8O4S",
+   "svc": "b2c",
+   "cat": "income"
+  },
+  {
+   "receipt": "TDA7YUPA5B",
+   "svc": "airtime_other",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TDD1KMJQ2L",
+   "svc": "till",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TDETM6CPP3",
+   "svc": "pb_school",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TDG2T33SZE",
+   "svc": "pb",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TE1HUF8OXS",
+   "svc": "salary",
+   "cat": "income"
+  },
+  {
+   "receipt": "TEYH1OX7X1",
+   "svc": "fuliza_draw",
+   "cat": "loan_in"
+  },
+  {
+   "receipt": "TERR6QBLRA",
+   "svc": "fuliza_repay",
+   "cat": "loan_repay"
+  },
+  {
+   "receipt": "TEDUG7ELDN",
+   "svc": "pb_hustler",
+   "cat": "loan_repay"
+  },
+  {
+   "receipt": "TEAWEDMEJ7",
+   "svc": "pb_bet",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TELZXYQPXF",
+   "svc": "b2c_bet",
+   "cat": "betting_in"
+  },
+  {
+   "receipt": "TEBDAQDQUI",
+   "svc": "global_in",
+   "cat": "person_in"
+  },
+  {
+   "receipt": "TEYSLSBTG8",
+   "svc": "chg_unreg",
+   "cat": "charge"
+  },
+  {
+   "receipt": "TETSHCFMG5",
+   "svc": "fuliza_send",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TEKPNNGY4U",
+   "svc": "mshwari_lock_out",
+   "cat": "savings_out"
+  },
+  {
+   "receipt": "TEI1BYPG9C",
+   "svc": "kcb_dep",
+   "cat": "savings_out"
+  },
+  {
+   "receipt": "TELXB1AG5B",
+   "svc": "bonga_in",
+   "cat": "other"
+  },
+  {
+   "receipt": "TE5FNKXWGJ",
+   "svc": "promotion",
+   "cat": "one_off_in"
+  },
+  {
+   "receipt": "TER6RX3Y4N",
+   "svc": "pochi_in",
+   "cat": "income"
+  },
+  {
+   "receipt": "TE0DHC4GQL",
+   "svc": "airtime",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TEKEPRTY5T",
+   "svc": "pb_bank",
+   "cat": "self_out"
+  },
+  {
+   "receipt": "TETGNLZERI",
+   "svc": "pb_health",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TF6GULVA1K",
+   "svc": "salary",
+   "cat": "income"
+  },
+  {
+   "receipt": "TFOV7USDFG",
+   "svc": "fuliza_draw",
+   "cat": "loan_in"
+  },
+  {
+   "receipt": "TF4A3M1Q6N",
+   "svc": "fuliza_repay",
+   "cat": "loan_repay"
+  },
+  {
+   "receipt": "TFFNVFX4A9",
+   "svc": "pb_hustler",
+   "cat": "loan_repay"
+  },
+  {
+   "receipt": "TFMU7W7061",
+   "svc": "pb_bet",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TFSIW4B3OH",
+   "svc": "b2c_bet",
+   "cat": "betting_in"
+  },
+  {
+   "receipt": "TFD1PBIBKF",
+   "svc": "global_in",
+   "cat": "person_in"
+  },
+  {
+   "receipt": "TFPCAY7ZE8",
+   "svc": "chg_fuliza",
+   "cat": "charge"
+  },
+  {
+   "receipt": "TF48NSV97L",
+   "svc": "fuliza_till",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TFAV1C6DY2",
+   "svc": "mshwari_lock_in",
+   "cat": "savings_in"
+  },
+  {
+   "receipt": "TF9KSDZ87A",
+   "svc": "kcb_wd",
+   "cat": "savings_in"
+  },
+  {
+   "receipt": "TFE9701PW6",
+   "svc": "bonga_out",
+   "cat": "other"
+  },
+  {
+   "receipt": "TFQNKQVIFI",
+   "svc": "b2c_hustler",
+   "cat": "loan_in"
+  },
+  {
+   "receipt": "TFEFP1OYRT",
+   "svc": "till_in",
+   "cat": "income"
+  },
+  {
+   "receipt": "TF7FXKLW9B",
+   "svc": "send_unreg",
+   "cat": "spend"
+  },
+  {
+   "receipt": "TFK6GQIEZ5",
+   "svc": "pb_lender",
+   "cat": "loan_repay"
+  },
+  {
+   "receipt": "TFXZK4MIVG",
+   "svc": "pb_statutory",
+   "cat": "spend"
+  }
+ ]
+}

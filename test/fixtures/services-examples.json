@@ -1,0 +1,499 @@
+[
+ {
+  "id": "chg_send",
+  "dir": "out",
+  "ex": "Customer Transfer of Funds Charge",
+  "amt": 13,
+  "cat": "charge"
+ },
+ {
+  "id": "chg_paybill",
+  "dir": "out",
+  "ex": "Pay Bill Charge",
+  "amt": 5,
+  "cat": "charge"
+ },
+ {
+  "id": "chg_withdraw",
+  "dir": "out",
+  "ex": "Withdrawal Charge",
+  "amt": 29,
+  "cat": "charge"
+ },
+ {
+  "id": "chg_merchant",
+  "dir": "out",
+  "ex": "Pay Merchant Charge",
+  "amt": 2,
+  "cat": "charge"
+ },
+ {
+  "id": "chg_unreg",
+  "dir": "out",
+  "ex": "Customer Send Money To Unregistered User Charge",
+  "amt": 50,
+  "cat": "charge"
+ },
+ {
+  "id": "chg_fuliza",
+  "dir": "out",
+  "ex": "Overdraft Access Fee Charge",
+  "amt": 10,
+  "cat": "charge"
+ },
+ {
+  "id": "chg_other",
+  "dir": "out",
+  "ex": "M-PESA Global Transaction Fee",
+  "amt": 30,
+  "cat": "charge"
+ },
+ {
+  "id": "rev_utility",
+  "dir": "in",
+  "ex": "Pay Utility Reversal by M-PESA",
+  "amt": 150,
+  "cat": "reversal"
+ },
+ {
+  "id": "rev_send_in",
+  "dir": "in",
+  "ex": "Send Money Reversal via API",
+  "amt": 500,
+  "cat": "reversal"
+ },
+ {
+  "id": "rev_out",
+  "dir": "out",
+  "ex": "Send Money Reversal to 0700***111 - EXAMPLE PERSON",
+  "amt": 300,
+  "cat": "reversal"
+ },
+ {
+  "id": "fuliza_draw",
+  "dir": "in",
+  "ex": "OverDraft of Credit Party",
+  "amt": 120,
+  "cat": "loan_in"
+ },
+ {
+  "id": "fuliza_repay",
+  "dir": "out",
+  "ex": "OD Loan Repayment to 232323 - M-PESA Overdraw",
+  "amt": 122,
+  "cat": "loan_repay"
+ },
+ {
+  "id": "fuliza_send",
+  "dir": "out",
+  "ex": "Customer Transfer Fuliza M-Pesa to 0700***222 - EXAMPLE FRIEND",
+  "amt": 50,
+  "cat": "spend"
+ },
+ {
+  "id": "fuliza_till",
+  "dir": "out",
+  "ex": "Merchant Payment Fuliza M-Pesa Online to 700100 - EXAMPLE CEREALS",
+  "amt": 75,
+  "cat": "spend"
+ },
+ {
+  "id": "fuliza_paybill",
+  "dir": "out",
+  "ex": "Pay Bill Online Fuliza M-Pesa to 888880 - KPLC PREPAID Acc. 11112222",
+  "amt": 300,
+  "cat": "spend"
+ },
+ {
+  "id": "fuliza_airtime",
+  "dir": "out",
+  "ex": "Airtime Purchase with Fuliza",
+  "amt": 20,
+  "cat": "spend"
+ },
+ {
+  "id": "mshwari_loan",
+  "dir": "in",
+  "ex": "M-Shwari Loan Disburse",
+  "amt": 2000,
+  "cat": "loan_in"
+ },
+ {
+  "id": "mshwari_repay",
+  "dir": "out",
+  "ex": "M-Shwari Loan Repayment",
+  "amt": 2150,
+  "cat": "loan_repay"
+ },
+ {
+  "id": "mshwari_lock_out",
+  "dir": "out",
+  "ex": "M-Shwari Lock Savings Deposit",
+  "amt": 1000,
+  "cat": "savings_out"
+ },
+ {
+  "id": "mshwari_lock_in",
+  "dir": "in",
+  "ex": "M-Shwari Lock Savings Withdraw",
+  "amt": 1000,
+  "cat": "savings_in"
+ },
+ {
+  "id": "mshwari_dep",
+  "dir": "out",
+  "ex": "M-Shwari Deposit",
+  "amt": 500,
+  "cat": "savings_out"
+ },
+ {
+  "id": "mshwari_wd",
+  "dir": "in",
+  "ex": "M-Shwari Withdraw",
+  "amt": 500,
+  "cat": "savings_in"
+ },
+ {
+  "id": "kcb_loan",
+  "dir": "in",
+  "ex": "KCB M-PESA Loan Disbursement",
+  "amt": 3000,
+  "cat": "loan_in"
+ },
+ {
+  "id": "kcb_repay",
+  "dir": "out",
+  "ex": "KCB M-PESA Loan Repayment",
+  "amt": 3100,
+  "cat": "loan_repay"
+ },
+ {
+  "id": "kcb_dep",
+  "dir": "out",
+  "ex": "Transfer to KCB M-PESA Account",
+  "amt": 800,
+  "cat": "savings_out"
+ },
+ {
+  "id": "kcb_wd",
+  "dir": "in",
+  "ex": "Transfer from KCB M-PESA Account",
+  "amt": 800,
+  "cat": "savings_in"
+ },
+ {
+  "id": "mmf_in",
+  "dir": "in",
+  "ex": "Business Payment from 300300 - ZIIDI MMF via API. Original conversation ID is ZZ01",
+  "amt": 1500,
+  "cat": "savings_in"
+ },
+ {
+  "id": "mmf_out",
+  "dir": "out",
+  "ex": "Pay Bill Online to 300301 - ZIIDI MMF Acc. 0700000000",
+  "amt": 1500,
+  "cat": "savings_out"
+ },
+ {
+  "id": "lmm",
+  "dir": "out",
+  "ex": "Pay Bill Online to 500100 - LIPA MDOGO MDOGO Acc. 0700000000",
+  "amt": 50,
+  "cat": "loan_repay"
+ },
+ {
+  "id": "okoa",
+  "dir": "out",
+  "ex": "Okoa Jahazi Repayment",
+  "amt": 55,
+  "cat": "loan_repay"
+ },
+ {
+  "id": "bonga_in",
+  "dir": "in",
+  "ex": "Bonga Points Redemption",
+  "amt": 100,
+  "cat": "other"
+ },
+ {
+  "id": "bonga_out",
+  "dir": "out",
+  "ex": "Bonga for Goods to 700200 - EXAMPLE STORE",
+  "amt": 100,
+  "cat": "other"
+ },
+ {
+  "id": "global_in",
+  "dir": "in",
+  "ex": "Receive International Zero Rated Transfer From 1234567 - EXAMPLE REMIT",
+  "amt": 4000,
+  "cat": "person_in"
+ },
+ {
+  "id": "global_out",
+  "dir": "out",
+  "ex": "ZR Send Money Abroad to 1234568 - EXAMPLE ABROAD",
+  "amt": 2500,
+  "cat": "spend"
+ },
+ {
+  "id": "offnet_in",
+  "dir": "in",
+  "ex": "Offnet B2C Transfer by EXAMPLE WALLET",
+  "amt": 900,
+  "cat": "self_in"
+ },
+ {
+  "id": "offnet_out",
+  "dir": "out",
+  "ex": "Offnet C2B Transfer to 0730000000 - EXAMPLE PERSON",
+  "amt": 600,
+  "cat": "spend"
+ },
+ {
+  "id": "bank_in_txt",
+  "dir": "in",
+  "ex": "Bank to M-PESA Transfer from 400200 - EXAMPLE BANK",
+  "amt": 5000,
+  "cat": "self_in"
+ },
+ {
+  "id": "salary",
+  "dir": "in",
+  "ex": "Salary Payment from 600123 - EXAMPLE EMPLOYER LTD via API. Original conversation ID is AA01",
+  "amt": 30000,
+  "cat": "income"
+ },
+ {
+  "id": "promotion",
+  "dir": "in",
+  "ex": "Promotion Payment from 600200 - EXAMPLE PROMOTIONS via API",
+  "amt": 800,
+  "cat": "one_off_in"
+ },
+ {
+  "id": "b2c_bet",
+  "dir": "in",
+  "ex": "Business Payment from 600300 - EXAMPLE SPORTPESA via API. Original conversation ID is BB01",
+  "amt": 1200,
+  "cat": "betting_in"
+ },
+ {
+  "id": "b2c_hustler",
+  "dir": "in",
+  "ex": "Business Payment from 4003333 - HUSTLER FUND via API. Original conversation ID is HF01",
+  "amt": 1000,
+  "cat": "loan_in"
+ },
+ {
+  "id": "b2c_lender",
+  "dir": "in",
+  "ex": "Business Payment from 333223 - M-KOPA via API. Original conversation ID is MK01",
+  "amt": 7000,
+  "cat": "loan_in"
+ },
+ {
+  "id": "b2c_bank",
+  "dir": "in",
+  "ex": "Business Payment from 300600 - EXAMPLE BANK Bulk Account via API. Original conversation ID is EQ01",
+  "amt": 2000,
+  "cat": "self_in"
+ },
+ {
+  "id": "b2c_remit",
+  "dir": "in",
+  "ex": "Business Payment from 600400 - WORLDREMIT via API. Original conversation ID is WR01",
+  "amt": 3500,
+  "cat": "person_in"
+ },
+ {
+  "id": "b2c",
+  "dir": "in",
+  "ex": "Business Payment from 512900 - EXAMPLE SCHOLARS FUND via API. Original conversation ID is SF01",
+  "amt": 15000,
+  "cat": "income"
+ },
+ {
+  "id": "pochi_in",
+  "dir": "in",
+  "ex": "Customer Payment to Small Business from 0700***333 - EXAMPLE CUSTOMER",
+  "amt": 450,
+  "cat": "income"
+ },
+ {
+  "id": "till_in",
+  "dir": "in",
+  "ex": "Customer Merchant Payment from 0700***444 - EXAMPLE BUYER",
+  "amt": 650,
+  "cat": "income"
+ },
+ {
+  "id": "agent_dep",
+  "dir": "in",
+  "ex": "Deposit of Funds at Agent Till 123456 - EXAMPLE AGENCIES",
+  "amt": 2000,
+  "cat": "self_in"
+ },
+ {
+  "id": "atm_wd",
+  "dir": "out",
+  "ex": "Customer Withdrawal At ATM 400500 - EXAMPLE BANK ATM",
+  "amt": 1000,
+  "cat": "spend"
+ },
+ {
+  "id": "agent_wd",
+  "dir": "out",
+  "ex": "Customer Withdrawal At Agent Till 123457 - EXAMPLE SHOP",
+  "amt": 1500,
+  "cat": "spend"
+ },
+ {
+  "id": "airtime_other",
+  "dir": "out",
+  "ex": "Recharge for Customer",
+  "amt": 50,
+  "cat": "spend"
+ },
+ {
+  "id": "airtime",
+  "dir": "out",
+  "ex": "Customer Bundle Purchase",
+  "amt": 99,
+  "cat": "spend"
+ },
+ {
+  "id": "send_unreg",
+  "dir": "out",
+  "ex": "Customer Send Money To Unregistered User 0700***555",
+  "amt": 200,
+  "cat": "spend"
+ },
+ {
+  "id": "send",
+  "dir": "out",
+  "ex": "Customer Transfer to 0700***666 - EXAMPLE SIBLING",
+  "amt": 1000,
+  "cat": "spend"
+ },
+ {
+  "id": "recv",
+  "dir": "in",
+  "ex": "Funds received from 0700***777 - EXAMPLE PARENT",
+  "amt": 3000,
+  "cat": "person_in"
+ },
+ {
+  "id": "pochi_out",
+  "dir": "out",
+  "ex": "Customer Payment to Small Business to 0700***888 - EXAMPLE VENDOR",
+  "amt": 250,
+  "cat": "spend"
+ },
+ {
+  "id": "till",
+  "dir": "out",
+  "ex": "Merchant Payment Online to 700300 - EXAMPLE SUPERMARKET",
+  "amt": 1200,
+  "cat": "spend"
+ },
+ {
+  "id": "pb_bank",
+  "dir": "out",
+  "ex": "Pay Bill Online to 247247 - EXAMPLE BANK Paybill Account Acc. 0700000000",
+  "amt": 4000,
+  "cat": "self_out"
+ },
+ {
+  "id": "pb_hustler",
+  "dir": "out",
+  "ex": "Pay Bill to 4005555 - HUSTLER FUND Acc. 0700000000",
+  "amt": 1050,
+  "cat": "loan_repay"
+ },
+ {
+  "id": "pb_lender",
+  "dir": "out",
+  "ex": "Pay Bill Online to 333222 - M-KOPA Kenya Ltd Acc. 0700000000",
+  "amt": 210,
+  "cat": "loan_repay"
+ },
+ {
+  "id": "pb_bet",
+  "dir": "out",
+  "ex": "Pay Bill Online to 290290 - EXAMPLE BETIKA Acc. 0700000000",
+  "amt": 100,
+  "cat": "spend"
+ },
+ {
+  "id": "pb_sacco",
+  "dir": "out",
+  "ex": "Pay Bill Online to 500500 - EXAMPLE SACCO Acc. SAVINGS-01",
+  "amt": 2000,
+  "cat": "savings_out"
+ },
+ {
+  "id": "pb_kplc",
+  "dir": "out",
+  "ex": "Pay Bill Online to 888880 - KPLC PREPAID Acc. 11112222",
+  "amt": 500,
+  "cat": "spend"
+ },
+ {
+  "id": "pb_water",
+  "dir": "out",
+  "ex": "Pay Bill Online to 444400 - EXAMPLE WATER AND SEWERAGE Acc. 8821",
+  "amt": 600,
+  "cat": "spend"
+ },
+ {
+  "id": "pb_school",
+  "dir": "out",
+  "ex": "Pay Bill to 555500 - EXAMPLE UNIVERSITY Acc. STU-001",
+  "amt": 10000,
+  "cat": "spend"
+ },
+ {
+  "id": "pb_health",
+  "dir": "out",
+  "ex": "Pay Bill Online to 222333 - SOCIAL HEALTH AUTHORITY Acc. ID00001",
+  "amt": 500,
+  "cat": "spend"
+ },
+ {
+  "id": "pb_statutory",
+  "dir": "out",
+  "ex": "Pay Bill Online to 222222 - E-CITIZEN Acc. ABC123",
+  "amt": 1050,
+  "cat": "spend"
+ },
+ {
+  "id": "pb_tv",
+  "dir": "out",
+  "ex": "Pay Bill Online to 444900 - EXAMPLE ZUKU FIBRE Acc. 99887",
+  "amt": 2999,
+  "cat": "spend"
+ },
+ {
+  "id": "pb_airtime",
+  "dir": "out",
+  "ex": "Pay Bill Online to 826915 - Safaricom Offers Acc. Tunukiwa",
+  "amt": 30,
+  "cat": "spend"
+ },
+ {
+  "id": "pb_religion",
+  "dir": "out",
+  "ex": "Pay Bill to 600600 - EXAMPLE PARISH CHURCH Acc. TITHE",
+  "amt": 500,
+  "cat": "spend"
+ },
+ {
+  "id": "pb",
+  "dir": "out",
+  "ex": "Pay Bill Online to 700700 - EXAMPLE SERVICES LTD Acc. 12345",
+  "amt": 700,
+  "cat": "spend"
+ }
+]
