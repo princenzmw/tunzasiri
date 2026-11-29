@@ -7,12 +7,12 @@ import { SAMPLE, SAMPLE_STATEMENT } from './lib/sample';
 import { PRESETS, CLAIMS, computeAll, keptPrivate, rulesPick, months, type ClaimId, type RequesterId, type ClaimValue } from './lib/proof';
 import {
   checkSentence, markUnconfirmed, checkCoverNote, identifiers, balanceChain, commit, proofHash, shortHash,
-  verifyExport, verifyProof, decodeCompact, proofLink, type Checked, type Proof, type VerifyResult,
+  verifyExport, sniffProofFile, verifyProof, decodeCompact, proofLink, type Checked, type Proof, type VerifyResult,
 } from './lib/verify';
 import { configured, loadFlags, cloudReady, registerProof, lookupProof, DEFAULTS, type Flags } from './lib/firebase';
 import {
   initModels, setSimulateNoNano, onDeviceStatus, downloadNano, pickClaims, pickPayload, scrubRequest, payloadHasNoFigures,
-  coverNote, coverTemplate, coverClaims, coverPayload, coverUsesAI, lastAIError, lastAttemptMs, diag, onDiag, currentRoute, warmNano, onWarmChange, nanoWarmState, firstBudget, type Source, type Mode, type Lang, type CoverInput, type PickInput,
+  coverNote, coverTemplate, coverClaims, coreFacts, withCore, coverPayload, coverUsesAI, lastAIError, lastAttemptMs, diag, onDiag, currentRoute, warmNano, onWarmChange, nanoWarmState, firstBudget, type Source, type Mode, type Lang, type CoverInput, type PickInput,
 } from './lib/ai';
 import { InferenceMode } from 'firebase/ai';
 import { icon } from './ui/icons';
@@ -48,6 +48,8 @@ let reasons = new Map<ClaimId, string>();
 let withheld: string[] = [];
 let pickSource: Source = 'rules';
 let pickNote = '';
+/** Set when the AI's pick left out core facts for this requester and they were merged back in (shown in the log). */
+let coreNote = '';
 let checked: Checked[] = [];
 let proof: Proof | undefined;
 let hash = '';
@@ -222,12 +224,13 @@ function shell() {
 
   <section class="card recipient-check" id="verifySec">
     <div class="section-head"><h2>Received a TunzaSiri proof?</h2></div>
-    <p class="hint">Paste the link or the proof file. Your browser recomputes its SHA-256 fingerprint and compares it with the Proof ID.</p>
+    <p class="hint">Paste the link or load the proof file. Your browser recomputes its SHA-256 fingerprint and compares it with the Proof ID.</p>
+    <p class="hint small">Proofs come from the person who shared them: the share link or QR code, or the <b>Proof file</b> (.json) they downloaded under <b>Share it → Proof file</b>.</p>
     <label for="vin" class="sr">Proof link or file contents</label>
     <textarea id="vin" class="short" spellcheck="false" placeholder="https://tunzasiri.web.app/#v=…   or   {&quot;proof&quot;: …}"></textarea>
     <div class="row">
       <button class="btn" id="vbtn">${icon('shield')}<span>Check proof</span></button>
-      <label class="btn ghost filebtn">${icon('file')}<span>Load proof file</span><input type="file" id="vfile" accept=".json,application/json" /></label>
+      <label class="btn ghost filebtn">${icon('file')}<span>Load proof file</span><input type="file" id="vfile" accept=".json,application/json,.pdf,application/pdf" /></label>
     </div>
     <div id="vout" role="status" aria-live="polite"></div>
   </section>
@@ -438,7 +441,7 @@ async function build() {
   const req = $<HTMLInputElement>('#req').value.trim();
   all = computeAll(CLAIMS.map((c) => c.id), ctx);
   ids = identifiers(txns);
-  reasons = new Map(); withheld = []; pickNote = '';
+  reasons = new Map(); withheld = []; pickNote = ''; coreNote = '';
   let picked: ClaimId[] | undefined;
 
   const r = mode === 'rules' ? undefined : route();
@@ -460,11 +463,21 @@ async function build() {
     $('#parsed').innerHTML = parsedHtml;
     if (seq !== buildSeq) return;
     if (res) {
-      picked = res.value.claims.map((c) => c.id);
+      // The AI refines the requester's preset; it may add facts, but never thins out the core.
+      const aiIds = res.value.claims.map((c) => c.id);
+      const merged = withCore(aiIds, coreFacts(requester, preset().claims), all.map((c) => c.id));
+      picked = merged.ids;
+      if (merged.added.length) {
+        const name = (id: ClaimId) => all.find((c) => c.id === id)?.label ?? id;
+        const who = res.source === 'on_device' ? 'Gemini Nano' : 'Cloud assist';
+        coreNote = `${who} chose ${aiIds.map(name).join(', ') || 'no facts'}; core ${preset().label.toLowerCase()} facts kept: ${merged.added.map(name).join(', ')}.`;
+        const addedSet = new Set(merged.added.map(name).map((x) => x.toLowerCase()));
+        res.value.withheld = res.value.withheld.filter((w) => !addedSet.has(w.toLowerCase()));
+      }
       res.value.claims.forEach((c) => c.reason && reasons.set(c.id, c.reason));
       withheld = res.value.withheld;
       pickSource = res.source;
-      ledger.push({ step: 'Choose facts', source: res.source, ms: res.ms, bytes: res.source === 'in_cloud' ? res.bytes : 0, payload: res.payload });
+      ledger.push({ step: 'Choose facts', source: res.source, ms: res.ms, bytes: res.source === 'in_cloud' ? res.bytes : 0, payload: res.payload, note: coreNote || undefined });
     } else {
       pickNote = lastAIError;
       // A failed cloud call may still have transmitted its payload: show it, never hide it.
@@ -822,6 +835,7 @@ function renderLog() {
   $('#vlog').innerHTML = `<p class="hint">Facts chosen by <span class="pill ${SRC[pickSource].cls}">${icon(SRC[pickSource].ic)}${SRC[pickSource].label}</span>. AI picks <em>which</em> facts; code computes <em>every</em> number.</p>
   <div class="table-scroll"><table><thead><tr><th scope="col">Fact</th><th scope="col">Computed</th><th scope="col">Rows</th></tr></thead><tbody>${all.map((c) => `<tr class="${selected.has(c.id) ? '' : 'dim'}">
     <td>${esc(c.label)}</td><td class="n mono">${c.unit === 'KES' ? 'KES ' : ''}${c.value.toLocaleString('en-US')}${c.unit === '%' ? '%' : c.unit === 'months' ? ' mo' : ''}</td><td class="n">${c.rows.length}</td></tr>`).join('')}</tbody></table></div>
+  ${coreNote ? `<p class="hint core-note">${icon('check')} ${esc(coreNote)}</p>` : ''}
   ${pickNote ? `<p class="hint">AI was unavailable (${esc(pickNote)}); built-in rules chose the facts.</p>` : ''}`;
 }
 
@@ -854,6 +868,16 @@ function coverInput(): CoverInput | undefined {
     claims: coverClaims(checked.map((c) => ({ id: c.claim.id, label: c.claim.label, final: c.final, displaySw: c.claim.displaySw, unconfirmed: c.badge === 'unconfirmed' }))) };
 }
 
+/** Plain-language status labels under the cover note. */
+function noteTags(src: Source, lang: Lang, how: string): { cls: string; text: string; tip: string }[] {
+  if (src === 'on_device') return [{ cls: 'dev', text: 'On-device AI', tip: 'Written by Gemini Nano on this device. Nothing was sent anywhere.' }, { cls: 'neutral', text: 'AI-written, wording and figures checked', tip: 'The AI wrote only the polite words; your device inserted the verified facts and checked the wording.' }];
+  if (src === 'in_cloud') return [{ cls: 'cloud', text: 'Cloud AI, no figures sent', tip: 'Cloud assist saw only placeholders, never your figures; your device inserted the verified facts.' }, { cls: 'neutral', text: 'AI-written, wording and figures checked', tip: 'The AI wrote only the polite words; your device inserted the verified facts and checked the wording.' }];
+  const t = [{ cls: 'neutral', text: 'Template, no AI', tip: 'Written from a vetted template on your device. No AI was used for this note.' }];
+  if (lang === 'sw') t.push({ cls: 'neutral', text: 'Kiswahili template', tip: 'Gemini Nano writes English only, so Kiswahili notes use a human-written template.' });
+  else if (how) t.push({ cls: 'neutral', text: 'AI draft not used', tip: how });
+  return t;
+}
+
 async function cover() {
   const i = coverInput();
   if (!i || !sealed) { toast('Seal your proof first.'); return; }
@@ -867,7 +891,7 @@ async function cover() {
     // Kiswahili: hand-written, vetted wording. On-device and cloud models write Kiswahili too unreliably for a message
     // someone will send to a landlord, lender or employer.
     ledger.push({ step: 'Cover note', source: 'rules', ms: 0, bytes: 0, note: 'Hand-written Kiswahili wording (no AI: AI Kiswahili is not reliable enough yet). Nothing sent.' });
-    how = 'Hand-written Kiswahili';
+    how = '';
   } else if (r !== undefined && configured) {
     const cold = r !== InferenceMode.ONLY_IN_CLOUD && nanoWarmState() !== 'warm';
     const where = r === InferenceMode.ONLY_IN_CLOUD ? 'with cloud assist (no figures)' : 'on your device';
@@ -877,17 +901,19 @@ async function cover() {
       out.textContent = res.value; src = res.source; how = 'AI-written, wording and figures checked';
       ledger.push({ step: 'Cover note', source: res.source, ms: res.ms, bytes: res.source === 'in_cloud' ? res.bytes : 0, payload: res.payload });
     } else {
-      how = 'Vetted template';
+      how = lastAIError ? `The AI draft was not used (${lastAIError}), so the vetted template is shown.` : '';
       ledger.push({ step: 'Cover note', source: 'rules', ms: lastAttemptMs, bytes: 0, attempted: r !== InferenceMode.ONLY_ON_DEVICE ? JSON.stringify(coverPayload(i), null, 2) : undefined, note: lastAIError ? `AI note not used (${lastAIError}), vetted template instead` : 'vetted template' });
     }
-  } else { ledger.push({ step: 'Cover note', source: 'rules', ms: 0, bytes: 0, note: 'Vetted template. Nothing sent.' }); how = 'Vetted template'; }
+  } else { ledger.push({ step: 'Cover note', source: 'rules', ms: 0, bytes: 0, note: 'Vetted template. Nothing sent.' }); how = ''; }
   if (src === 'rules') out.textContent = coverTemplate(i);
   out.classList.remove('streaming');
   renderLedger();
   const check = checkCoverNote(out.textContent ?? '', checked, ids);
-  let fig = '<span class="badge ok">' + icon('check') + ' Figures match proof</span>';
-  if (check.leaks.length || check.stray.length) { out.textContent = coverTemplate(i); src = 'rules'; how = 'Vetted template'; fig = '<span class="badge warn">Replaced with verified template</span>'; }
-  $('#noteSrc').innerHTML = `<span class="pill ${SRC[src].cls}">${icon(SRC[src].ic)}${SRC[src].short}</span>${fig}<span class="badge neutral" data-how>${esc(how)}</span><button class="btn ghost sm" id="copyNote">${icon('copy')}<span>Copy note</span></button>`;
+  let fig = { cls: 'ok', text: 'Figures match proof', tip: 'Every number in this note was checked against the sealed proof on your device.' };
+  if (check.leaks.length || check.stray.length) { out.textContent = coverTemplate(i); src = 'rules'; how = ''; fig = { cls: 'warn', text: 'Replaced with verified template', tip: 'The draft contained a figure that is not in the proof, so the verified template is shown instead.' }; }
+  // Status labels (not buttons): what wrote the note, and what was checked. Kept apart from the real Copy button.
+  const tags = noteTags(src, i.lang, how);
+  $('#noteSrc').innerHTML = `<ul class="note-status" aria-label="How this note was made">${[...tags, fig].map((t) => `<li class="status-tag ${t.cls}" title="${esc(t.tip)}">${t.cls === 'ok' || t.cls === 'dev' ? icon('check') : ''}${esc(t.text)}</li>`).join('')}</ul><button class="btn ghost sm" id="copyNote">${icon('copy')}<span>Copy note</span></button>`;
   $('#copyNote').onclick = () => copy(out.textContent ?? '', 'Note copied.');
   coverText = out.textContent ?? '';
   updateShare();
@@ -955,7 +981,9 @@ async function showIdOnly(h: string) {
     <div class="row"><a class="btn" href="/">${icon('arrow')}<span>Build your own proof</span></a></div></section>`;
 }
 
+const vNote = (msg: string) => { $('#vout').innerHTML = `<p class="v-note">${icon('info')}<span>${msg}</span></p>`; };
 async function verifyPasted() {
+  if (!$<HTMLTextAreaElement>('#vin').value.trim()) { vNote('Paste a share link or load a Proof file (.json) to check it.'); return; }
   const r = await verifyExport($<HTMLTextAreaElement>('#vin').value);
   $('#vout').innerHTML = verdictHtml(r, r.ok && online() ? 'pending' : 'skip');
   if (r.ok && online()) {
@@ -1015,7 +1043,11 @@ function wire() {
   $('#vbtn').onclick = (e) => busy(e.currentTarget as HTMLButtonElement, verifyPasted);
   $<HTMLInputElement>('#vfile').onchange = async (e) => {
     const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return;
-    $<HTMLTextAreaElement>('#vin').value = await f.text(); (e.target as HTMLInputElement).value = ''; await verifyPasted();
+    (e.target as HTMLInputElement).value = '';
+    const got = sniffProofFile(new Uint8Array(await f.arrayBuffer()));
+    if (got.kind === 'text') { $<HTMLTextAreaElement>('#vin').value = got.text; await verifyPasted(); return; }
+    if (got.link) { $<HTMLTextAreaElement>('#vin').value = got.link; await verifyPasted(); return; }
+    vNote(`That looks like a${got.kind === 'image' ? 'n image' : got.kind === 'pdf' ? ' PDF' : ' binary file'}. Load the .json Proof file (from Share it → Proof file) or paste the share link.`);
   };
   window.addEventListener('hashchange', route0);
 }

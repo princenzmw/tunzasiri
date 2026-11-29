@@ -4,7 +4,7 @@ import { SAMPLE } from '../src/lib/sample';
 import { CLAIMS, PRESETS, computeAll } from '../src/lib/proof';
 import { InferenceMode } from 'firebase/ai';
 import { resolveMode } from '../src/lib/firebase';
-import { minimizeSelection, pickPayload, pickPrompt, scrubRequest, payloadHasNoFigures, coverPayload, coverPrompt, fillCover, coverHasOwnFigures, PERIOD_TOKEN, BULLETS_TOKEN, PROOF_TOKEN, routeFor, withTimeout, sourceOf, describeAIError, coverTemplate, STREAM_STALL_MS, placeBullets, coverBullets, coverWordingProblem, coverUsesAI, firstBudget, AI_TIMEOUT_MS, COLD_BUDGET_MS, DEVICE_FIRST_MS, DEVICE_CAP_MS, CLOUD_CAP_MS, budgetFor, drainStream, tidyCover, normalizeTokens, previewCover, type DiagCall, coverClaims, polishCover } from '../src/lib/ai';
+import { minimizeSelection, pickPayload, pickPrompt, scrubRequest, payloadHasNoFigures, coverPayload, coverPrompt, fillCover, coverHasOwnFigures, PERIOD_TOKEN, BULLETS_TOKEN, PROOF_TOKEN, routeFor, withTimeout, sourceOf, describeAIError, coverTemplate, STREAM_STALL_MS, placeBullets, coverBullets, coverWordingProblem, coverUsesAI, firstBudget, AI_TIMEOUT_MS, COLD_BUDGET_MS, DEVICE_FIRST_MS, DEVICE_CAP_MS, CLOUD_CAP_MS, budgetFor, drainStream, tidyCover, normalizeTokens, previewCover, type DiagCall, coverClaims, polishCover, coreFacts, withCore } from '../src/lib/ai';
 
 const txns = parseAll(SAMPLE);
 const facts = computeAll(CLAIMS.map((c) => c.id), { txns, rentKES: 18000 });
@@ -442,5 +442,57 @@ describe('polishCover: deterministic layout of AI notes', () => {
   it('a polished note still passes the figure and wording checks', () => {
     const t = polishCover(prince, 'en');
     expect(coverWordingProblem(t.replace(/\u2022[^\n]*/g, '').replace(/TS-[\w-]+/g, '').replace(/\d/g, ''))).toBeUndefined();
+  });
+});
+
+describe('stray punctuation around the bullets (Prince, real Nano)', () => {
+  const b = '\u2022 Statement period: Sep 2026 – Nov 2026\n\u2022 KES 49,000 received per month';
+  it('collapses "needed for your decision. :" into one clean colon', () => {
+    const out = placeBullets(`Here are the key facts needed for your decision. :\n${BULLETS_TOKEN}\nThank you.`, b);
+    expect(out).toContain('needed for your decision:\n\n\u2022 Statement period');
+    expect(out).not.toMatch(/\s:\s*\n|\.\s*:/);
+  });
+  it('handles a lone ":" line, "decision.:" and a colon after the slot', () => {
+    for (const lead of ['for your decision.\n:', 'for your decision.:', 'for your decision :', 'for your decision::']) {
+      const out = placeBullets(`Facts ${lead}\n${BULLETS_TOKEN}`, b);
+      expect(out.startsWith('Facts for your decision:\n\n\u2022')).toBe(true);
+    }
+    expect(placeBullets(`Facts:\n${BULLETS_TOKEN} : Thank you.`, b)).toMatch(/KES 49,000 received per month\n\nThank you\.$/);
+  });
+  it('polishCover also cleans an orphan colon that is not next to the slot', () => {
+    const out = polishCover('Dear Landlord,\nHere are the facts needed for your decision. :\n:\n\u2022 A\n\u2022 B\nThank you.', 'en');
+    expect(out).toBe('Dear Landlord,\n\nHere are the facts needed for your decision:\n\n\u2022 A\n\u2022 B\n\nThank you.');
+  });
+  it('the exact real-Nano string ends up clean through fillCover', () => {
+    const ci = { requester: 'landlord', lang: 'en' as const, period: 'Sep 2026 – Nov 2026', hash: 'TS-AAAA-BBBB-CCCC',
+      claims: [{ id: 'avg_income', label: 'Average monthly income', text: 'KES 49,000 received per month on average over 3 months', textSw: 'Wastani' }] };
+    const out = fillCover(`Dear Landlord,\n\nMy statement covers ${PERIOD_TOKEN}. Please find below the facts needed for your decision. :\n${BULLETS_TOKEN}\n\nProof ID ${PROOF_TOKEN}.`, ci)!;
+    expect(out).toContain('needed for your decision:');
+    expect(out).not.toContain('. :');
+  });
+});
+
+describe('AI pick refines the preset, never thins it', () => {
+  const landlord = PRESETS.find((p) => p.id === 'landlord')!;
+  const all = CLAIMS.map((c) => c.id);
+  it('a period-only pick keeps the core landlord facts and reports what was added', () => {
+    const r = withCore(['period'], coreFacts('landlord', landlord.claims), all);
+    expect(r.ids).toEqual(landlord.claims);
+    expect(r.added).toEqual(landlord.claims.filter((id) => id !== 'period'));
+  });
+  it('extra AI facts are kept after the core; a full pick adds nothing', () => {
+    const r = withCore([...landlord.claims, 'savings'], landlord.claims, all);
+    expect(r.ids).toEqual([...landlord.claims, 'savings']);
+    expect(r.added).toEqual([]);
+  });
+  it('core facts that are not available (e.g. no rent found) are not forced in', () => {
+    const r = withCore(['period'], landlord.claims, all.filter((id) => id !== 'rent_paid' && id !== 'rent_ratio'));
+    expect(r.ids).toEqual(['period', 'avg_income', 'income_months']);
+  });
+  it('"Someone else" has only the period as core', () => {
+    expect(coreFacts('custom', ['period', 'avg_income'])).toEqual(['period']);
+  });
+  it('the pick prompt tells the model to keep every Typical fact', () => {
+    expect(pickPrompt(pickPayload({ request: 'rent', requester: 'landlord', typical: landlord.claims, facts: [] } as any))).toMatch(/ALWAYS include every Typical fact/);
   });
 });

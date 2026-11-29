@@ -206,3 +206,21 @@ export async function decodeCompact(code: string): Promise<{ proof: Proof; hash:
 }
 
 export const proofLink = async (origin: string, proof: Proof, hash: string) => `${origin.replace(/\/$/, '')}/#v=${await encodeCompact(proof, hash)}`;
+
+/**
+ * What a file picked in "Load proof file" is. Text (JSON or a link) is returned as text; PDFs and images are never
+ * dumped into the box. A PDF that carries the share link as plain text (e.g. a link annotation) yields that link.
+ */
+export function sniffProofFile(b: Uint8Array): { kind: 'text'; text: string; link?: undefined } | { kind: 'pdf' | 'image' | 'binary'; link?: string } {
+  const head = String.fromCharCode(...b.slice(0, 8));
+  const latin = () => { let s = ''; for (let k = 0; k < b.length; k += 65536) s += String.fromCharCode(...b.subarray(k, k + 65536)); return s; };
+  const linkIn = (s: string) => s.match(/https?:\/\/[\w.-]+(?::\d+)?\/?#v=[A-Za-z0-9_-]{20,}/)?.[0];
+  if (head.startsWith('%PDF')) return { kind: 'pdf', link: linkIn(latin()) };
+  if (head.startsWith('\x89PNG') || head.startsWith('\xFF\xD8\xFF') || head.startsWith('GIF8') || (head.startsWith('RIFF') && String.fromCharCode(...b.slice(8, 12)) === 'WEBP')) return { kind: 'image' };
+  const sample = b.slice(0, 4096);
+  let bad = 0; for (const c of sample) if (c === 0 || (c < 9) || (c > 13 && c < 32)) bad++;
+  if (sample.length && bad / sample.length > 0.02) return { kind: 'binary' };
+  let text: string;
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { return { kind: 'binary' }; }
+  return { kind: 'text', text };
+}

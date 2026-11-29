@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { parseAll } from '../src/lib/parse';
 import { SAMPLE } from '../src/lib/sample';
 import { compute } from '../src/lib/proof';
-import { checkSentence, checkCoverNote, findLeaks, extractNumbers, identifiers, balanceChain, proofHash, verifyExport, commit, type Proof } from '../src/lib/verify';
+import { checkSentence, checkCoverNote, findLeaks, extractNumbers, identifiers, balanceChain, proofHash, verifyExport, commit, sniffProofFile, type Proof } from '../src/lib/verify';
 
 const txns = parseAll(SAMPLE);
 const ids = identifiers(txns);
@@ -198,5 +198,22 @@ describe('fact ticks', () => {
     const h1 = await proofHash(base), h2 = await proofHash(extra), h3 = await proofHash({ ...extra, claims: extra.claims.slice(0, 1) });
     expect(h2).not.toBe(h1);
     expect(h3).toBe(h1);
+  });
+});
+
+describe('Load proof file: never dump binary into the box', () => {
+  const enc = (t: string) => new TextEncoder().encode(t);
+  it('JSON and links come back as text', () => {
+    expect(sniffProofFile(enc('{"proof":{},"hash":"ab"}'))).toEqual({ kind: 'text', text: '{"proof":{},"hash":"ab"}' });
+  });
+  it('PDF, images and other binaries are recognised', () => {
+    expect(sniffProofFile(enc('%PDF-1.7\n%\xE2\xE3 stream')).kind).toBe('pdf');
+    expect(sniffProofFile(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0])).kind).toBe('image');
+    expect(sniffProofFile(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16])).kind).toBe('image');
+    expect(sniffProofFile(new Uint8Array([1, 2, 3, 0, 0, 0, 7, 8])).kind).toBe('binary');
+  });
+  it('a PDF that carries the share link exposes it', () => {
+    const r = sniffProofFile(enc('%PDF-1.4\n<< /URI (https://tunzasiri.web.app/#v=AbCdEfGhIjKlMnOpQrStUvWxYz012345) >>'));
+    expect(r).toEqual({ kind: 'pdf', link: 'https://tunzasiri.web.app/#v=AbCdEfGhIjKlMnOpQrStUvWxYz012345' });
   });
 });

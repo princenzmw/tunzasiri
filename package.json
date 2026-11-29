@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc && vite build && node scripts/check-emoji.mjs",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check:emoji": "node scripts/check-emoji.mjs"
   },
   "devDependencies": {
     "@types/pngjs": "^6.0.5",

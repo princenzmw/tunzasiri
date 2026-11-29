@@ -383,19 +383,35 @@ export function minimizeSelection(
   return { claims, withheld: withheld.slice(0, 6) };
 }
 
+/**
+ * Core facts per requester: the AI refines the recommended preset, it never thins it out. If a pick leaves out any
+ * available core fact, the core is merged back in (the user can still untick facts themselves before sealing).
+ * "Someone else" has no fixed needs, so only the statement period is core there.
+ */
+export function coreFacts(requesterId: string, presetClaims: ClaimId[]): ClaimId[] {
+  return requesterId === 'custom' ? ['period'] : presetClaims;
+}
+export function withCore(picked: ClaimId[], core: ClaimId[], available: Iterable<ClaimId>): { ids: ClaimId[]; added: ClaimId[] } {
+  const have = new Set(available);
+  const added = core.filter((id) => have.has(id) && !picked.includes(id));
+  // core first in preset order, then any extra facts the AI added
+  const ids = [...core.filter((id) => have.has(id)), ...picked.filter((id) => !core.includes(id))];
+  return { ids, added };
+}
+
 /** Strip any figure or identifier-like token from model-written text (reasons, withheld items). */
 const cleanText = (s: string) => (extractNumbers(s).length ? '' : String(s).replace(/[<>]/g, '').trim().slice(0, 140));
 
 export function pickPrompt(p: ReturnType<typeof pickPayload>): string {
   // Kept short on purpose: Gemini Nano reads every token on the device, and a short prompt plus a short JSON answer
   // is what keeps fact picking fast on integrated-GPU laptops.
-  return `Pick the MINIMUM facts this requester needs instead of a full mobile-money statement. You see fact names only, never amounts. Write no numbers.
+  return `Pick the facts this requester needs instead of a full mobile-money statement: all Typical facts, plus only what Request adds. You see fact names only, never amounts. Write no numbers.
 Requester: ${p.requester}
 Request: ${p.request || '(none)'}
 Typical: ${p.typical.join(', ') || 'period, avg_income'}
 Facts:
 ${p.availableFacts.map((f) => `${f.id}: ${f.label} (${f.describe})`).join('\n')}
-Rules: start from Typical; add a fact only if Request clearly needs it; always include period; never pick everything.
+Rules: ALWAYS include every Typical fact (that is what this requester needs to decide). Add an extra fact only if Request clearly needs it. Never pick everything.
 Each reason: max 6 words. withheld: exactly 3 items left out, 1-3 words each.
 JSON only.`;
 }
@@ -489,8 +505,9 @@ export const coverBullets = (i: CoverInput) => i.claims.map((c) => BULLET + (i.l
  */
 export function placeBullets(raw: string, bullets: string): string {
   const [head, ...rest] = raw.split(BULLETS_TOKEN);
-  let before = head.replace(/[ \t]+$/g, '').replace(/\n+$/g, '');
-  let after = rest.join('').replace(/^[\s,;.\-\u2013\u2014]+/, '');
+  // Orphan colons around the slot ("decision. :", a lone ":" line) collapse into one clean lead-in colon.
+  let before = head.replace(/\s+$/g, '').replace(/([^\s:])[.!?,;]?\s*:+$/, '$1:');
+  let after = rest.join('').replace(/^[\s,;:.\-\u2013\u2014]+/, '');
   if (before) {
     if (/[,;\-\u2013\u2014]$/.test(before)) before = before.replace(/[,;\-\u2013\u2014\s]+$/, '') + ':';
     else if (!/[.:!?]$/.test(before)) before += ':';
@@ -548,7 +565,8 @@ export function fillCover(raw: string, i: CoverInput, partial = false): string |
 const SIGN_OFF_TEXT: Record<Lang, string> = { en: 'Thank you for your time.', sw: 'Asante kwa muda wako.' };
 const HAS_SIGN_OFF = /\b(thank you|thanks|kind regards|best regards|warm regards|regards|sincerely|yours faithfully|asante)\b/i;
 export function polishCover(text: string, lang: Lang): string {
-  const lines = text.replace(/\r/g, '').split('\n').map((l) => l.trim()).filter(Boolean);
+  // Orphan colons anywhere ("decision. :", a line holding only ":") become one clean colon or disappear.
+  const lines = text.replace(/\r/g, '').split('\n').map((l) => l.trim().replace(/([^\s:.!?])[.!?]?\s+:+$/, '$1:').replace(/\.:$/, ':')).filter((l) => l && !/^[:;.,\s]+$/.test(l));
   if (!lines.length) return text.trim();
   const isBullet = (l: string) => /^\s*\u2022 /.test(l);
   let out = '';

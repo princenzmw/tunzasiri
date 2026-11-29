@@ -1,7 +1,5 @@
 # Devpost submission: TunzaSiri
 
-> Prince: review the ✏️ lines below before pasting on Devpost (there are four: Inspiration, the SokoMind line, the Nano-verification claim, and the AI-assistance disclosure).
-
 **Project name:** TunzaSiri
 **Tagline:** Share a verified M-Pesa proof, not your whole statement. On every device, with zero figures sent to the cloud
 **Platform:** Web (any modern browser; Gemini Nano on desktop Chrome; installable PWA)
@@ -12,7 +10,7 @@ In Kenya, almost every routine financial application starts with the same demand
 
 That statement is one of the most revealing personal records a person carries. It exposes the names and phone numbers of everyone you send money to, your clinic and pharmacy visits, religious giving, betting activity, and family support. A landlord only needs to know three things: whether your income covers rent, whether it is steady, and whether you already pay rent on time. Instead of three facts, the tenant hands over six months of private life.
 
-✏️ *Living in Kenya, people routinely run into requests for full six-month M-Pesa PDFs just to prove basic affordability. TunzaSiri was built so an ordinary applicant can hand over only the verified proof instead of the whole statement.*
+As a student renting in Nairobi, I've seen landlords and lenders ask for six months of full M-Pesa statements just to prove I can pay. That hands over every person I've ever sent money to. TunzaSiri lets anyone share only the verified facts that were asked for, instead of the whole statement.
 
 Kenya's Data Protection Act (2019) states that personal data collection should stay limited to what is necessary. TunzaSiri ("keep the secret" in Swahili) turns minimal disclosure into a 30-second workflow on a laptop or phone, and the recipient checks it with one scan.
 
@@ -56,7 +54,7 @@ await downloadModel.initializeDeviceModel((p) => progressBar(p));
 - `verify.ts`: figure and leak checks, balance chain, canonical SHA-256 Proof ID, and a lossless compact codec (native deflate-raw + base64url, ≈400 chars, 4 KB decode cap) for QR codes and links.
 - `ai.ts`: hybrid routing, zero-figure payloads, placeholder cover notes, timeouts, minimisation guard.
 - **Firebase:** AI Logic, App Check (reCAPTCHA Enterprise), Remote Config (`cloud_model`, `prompt_version`, `mode_default`), Anonymous Auth + Firestore hash-only registry, Hosting.
-- **93 unit tests** plus a scripted browser hand-test (real clicks, typing and PDF upload on desktop and a 390×844 phone viewport) covering all three modes, network-level zero-figure checks, QR decoding, tamper detection, timeouts and offline use.
+- **105 unit tests** plus a scripted browser hand-test (real clicks, typing and PDF upload on desktop and a 390×844 phone viewport) covering all three modes, network-level zero-figure checks, QR decoding, tamper detection, timeouts and offline use.
 
 ## How it is different
 - **Spending trackers** answer *"where did my money go?"* for the account owner. TunzaSiri solves **outbound data minimization**: answering *"what is the minimum I must prove to an outside party, and how can they verify it independently?"*
@@ -66,8 +64,6 @@ await downloadModel.initializeDeviceModel((p) => progressBar(p));
 I entered two projects in this hackathon, and they solve different problems for different people.
 - **SokoMind** is for the shopkeeper: counter bookkeeping and wholesale receipt OCR, helping a merchant run the business.
 - **TunzaSiri** is for the *customer, tenant or job applicant*: it minimizes what they send **outward** to a landlord, lender or employer, and gives the recipient a QR code to verify it offline. Nothing in it keeps books or reads receipts.
-
-✏️ *Prince: please confirm this one-line description of SokoMind matches your Devpost entry before submitting.*
 
 ## Honest limits
 - **"Unchanged since issued", not "Authentic".** The recipient card confirms the card was not edited after TunzaSiri issued it, not that Safaricom certified the underlying SMS. The registry is a convenience (issue date); the offline hash check stands on its own.
@@ -86,7 +82,7 @@ I entered two projects in this hackathon, and they solve different problems for 
 ## Accomplishments we are proud of
 - One privacy rule that holds on every device: zero figures leave the phone or laptop, verified in tests and in the browser's network log.
 - A landlord can verify a proof by scanning a QR code: no account, no app, works offline.
-- ✏️ Prince: Nano was verified on your Chrome 158.0.8127.88 (Official Build, 64-bit, Windows 11): the cover note was written on-device with 0 B sent. On the next build, fact picking and the English note both still timed out (8 s and 12 s limits, plus a new session per call), and a late-streaming note overwrote the template on screen. Both are fixed in this build. Re-run the Nano steps (with ?diag), and only then keep this line: "Verified live on Chrome 158.0.8127.88 (Windows 11) with on-device Gemini Nano, plus App Check-protected cloud assist."
+- Verified live on Chrome 158.0.8127.88 (Windows 11, AMD Radeon 780M): Gemini Nano picked the facts and wrote the English cover note fully on-device, about 9 s each, with 0 bytes sent to the cloud. Cloud assist is protected by App Check.
 
 ## What we learned
 Hybrid AI isn't only about where the model runs; it's about what the model needs to see. Once the cloud only needs names, the privacy promise stays the same whichever path a device can take.
@@ -99,7 +95,7 @@ Hybrid AI isn't only about where the model runs; it's about what the model needs
 
 ## Built during the submission period, and disclosure
 - **Built during the Submission Period (Nov 26 to Nov 30, 2026):** First commit is dated Nov 26, 2026.
-- ✏️ **AI assistance:** TunzaSiri was developed with assistance from AI coding tools. Product direction, privacy boundaries, scope decisions, live Nano verification, and final review were performed by the author. All demo statements and SMS fixtures are synthetic.
+- **AI assistance:** TunzaSiri was developed with assistance from AI coding tools. Product direction, privacy boundaries, scope decisions, live Nano verification, and final review were performed by the author. All demo statements and SMS fixtures are synthetic.
 - **Open-source dependencies:** Firebase JS SDK, pdf.js (Apache-2.0), qrcode-generator, Inter and Fraunces fonts (OFL), Vite and Vitest (MIT).
 
 ## Testing instructions
