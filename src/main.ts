@@ -656,11 +656,114 @@ function updateShare() {
 const fmtMs = (ms: number) => (ms >= 10000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`);
 // ============================================================================================================
 // ?diag: on-device timing panel (for testing on real hardware; never shown otherwise, nothing leaves the device)
+// A dev overlay that stays out of the way: it lives in one of the four corners (so it never half-covers a card),
+// is dragged by its header and snaps to the nearest corner, collapses to a small status pill, and remembers both.
 // ============================================================================================================
+type Corner = 'tl' | 'tr' | 'bl' | 'br';
+const DIAG_KEY = 'tunzasiri.diag';
+/** Nearest viewport corner for a point (pure; used on drag release). */
+function nearestCorner(x: number, y: number, w: number, h: number): Corner {
+  return `${y < h / 2 ? 't' : 'b'}${x < w / 2 ? 'l' : 'r'}` as Corner;
+}
 function startDiag() {
+  let saved: { corner?: Corner; collapsed?: boolean } = {};
+  try { saved = JSON.parse(localStorage.getItem(DIAG_KEY) || '{}'); } catch { /* private mode: defaults */ }
+  let corner: Corner = (['tl', 'tr', 'bl', 'br'] as const).includes(saved.corner as Corner) ? saved.corner! : 'br';
+  let collapsed = !!saved.collapsed;
+  const persist = () => { try { localStorage.setItem(DIAG_KEY, JSON.stringify({ corner, collapsed })); } catch { /* ignore */ } };
+  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
   const box = document.createElement('aside');
   box.id = 'diag'; box.className = 'diag'; box.setAttribute('aria-label', 'AI diagnostics');
+  const grip = '<svg class="diag-grip" viewBox="0 0 10 16" width="10" height="16" aria-hidden="true"><g fill="currentColor"><circle cx="2" cy="2" r="1.4"/><circle cx="8" cy="2" r="1.4"/><circle cx="2" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="2" cy="14" r="1.4"/><circle cx="8" cy="14" r="1.4"/></g></svg>';
+  box.innerHTML = `
+    <div class="diag-panel">
+      <div class="diag-head" tabindex="0" role="toolbar" aria-label="AI diagnostics panel. Drag, or press Alt and an arrow key, to move it to another corner.">
+        ${grip}<b>AI diagnostics</b>
+        <button class="diag-btn" id="diagCopy" type="button">Copy</button>
+        <button class="diag-btn icon" id="diagMin" type="button" aria-label="Collapse diagnostics to a pill" title="Collapse"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        <button class="diag-btn icon" id="diagClose" type="button" aria-label="Close diagnostics" title="Close"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+      </div>
+      <div class="diag-body" id="diagBody"></div>
+    </div>
+    <button class="diag-pill" id="diagPill" type="button" aria-label="Expand AI diagnostics. Drag, or press Alt and an arrow key, to move it."><span class="diag-dot" aria-hidden="true"></span><span id="diagPillText">AI diag</span>${grip}</button>`;
   document.body.append(box);
+  const head = box.querySelector<HTMLElement>('.diag-head')!;
+  const pill = box.querySelector<HTMLButtonElement>('#diagPill')!;
+  const body = box.querySelector<HTMLElement>('#diagBody')!;
+
+  const place = () => { box.dataset.corner = corner; box.classList.toggle('collapsed', collapsed); };
+  /** Move to a corner; animate from where it is now (FLIP) unless the user prefers reduced motion. */
+  const snapTo = (c: Corner) => {
+    const before = box.getBoundingClientRect();
+    corner = c; box.style.transform = ''; place(); persist();
+    if (reduced()) return;
+    const after = box.getBoundingClientRect();
+    const dx = before.left - after.left, dy = before.top - after.top;
+    if (!dx && !dy) return;
+    box.style.transition = 'none'; box.style.transform = `translate(${dx}px, ${dy}px)`;
+    void box.offsetWidth;
+    box.style.transition = 'transform 260ms cubic-bezier(.2,.8,.2,1)'; box.style.transform = '';
+    box.addEventListener('transitionend', () => { box.style.transition = ''; }, { once: true });
+  };
+
+  // ---- drag (pointer events: mouse, pen and touch) ----
+  let drag: { id: number; x: number; y: number; base: DOMRect; moved: boolean; handle: HTMLElement } | undefined;
+  let suppressClick = false;
+  const down = (e: PointerEvent, handle: HTMLElement) => {
+    if (e.button !== 0) return;
+    if (handle === head && (e.target as Element).closest('button')) return; // header buttons never start a drag
+    box.style.transition = ''; box.style.transform = '';
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, base: box.getBoundingClientRect(), moved: false, handle };
+    handle.setPointerCapture(e.pointerId);
+    if (e.pointerType === 'mouse') e.preventDefault(); // no native link/image drag or text selection can steal the gesture
+  };
+  const move = (e: PointerEvent) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    let dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+    if (!drag.moved) { drag.moved = true; box.classList.add('dragging'); }
+    const m = 6, b = drag.base, vw = innerWidth, vh = innerHeight; // keep the whole panel inside the viewport
+    dx = Math.min(Math.max(dx, m - b.left), vw - m - b.right);
+    dy = Math.min(Math.max(dy, m - b.top), vh - m - b.bottom);
+    box.style.transform = `translate(${dx}px, ${dy}px)`;
+    e.preventDefault();
+  };
+  const up = (e: PointerEvent) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag; drag = undefined;
+    try { d.handle.releasePointerCapture(e.pointerId); } catch { /* already released */ }
+    box.classList.remove('dragging');
+    if (!d.moved) return;
+    suppressClick = true; setTimeout(() => (suppressClick = false), 0);
+    const r = box.getBoundingClientRect();
+    snapTo(nearestCorner(r.left + r.width / 2, r.top + r.height / 2, innerWidth, innerHeight));
+  };
+  for (const h of [head, pill]) {
+    h.addEventListener('pointerdown', (e) => down(e, h));
+    h.addEventListener('pointermove', move);
+    h.addEventListener('pointerup', up);
+    h.addEventListener('pointercancel', up);
+    h.addEventListener('keydown', (e) => {
+      if (!e.altKey || !e.key.startsWith('Arrow')) return;
+      e.preventDefault();
+      const v = e.key === 'ArrowUp' ? 't' : e.key === 'ArrowDown' ? 'b' : corner[0];
+      const hz = e.key === 'ArrowLeft' ? 'l' : e.key === 'ArrowRight' ? 'r' : corner[1];
+      snapTo(`${v}${hz}` as Corner);
+    });
+  }
+  box.addEventListener('dragstart', (e) => e.preventDefault());
+  addEventListener('resize', () => { if (drag) { drag = undefined; box.classList.remove('dragging'); } box.style.transform = ''; });
+
+  const setCollapsed = (v: boolean) => {
+    collapsed = v; place(); persist();
+    (v ? pill : head).focus({ preventScroll: true });
+  };
+  pill.addEventListener('click', () => { if (!suppressClick) setCollapsed(false); });
+  box.querySelector<HTMLButtonElement>('#diagMin')!.onclick = () => setCollapsed(true);
+  box.querySelector<HTMLButtonElement>('#diagClose')!.onclick = () => box.remove();
+
+  // ---- content (only the body re-renders, so a drag in progress is never interrupted) ----
   const chrome = (navigator.userAgent.match(/Chrome\/([\d.]+)/) || [])[1] || 'n/a';
   const row = (k: string, v: unknown) => `<tr><th>${esc(k)}</th><td class="mono">${esc(String(v ?? ''))}</td></tr>`;
   const text = () => [
@@ -669,18 +772,29 @@ function startDiag() {
     `warm: create ${diag.warmCreateMs} ms · first prompt ${diag.warmPromptMs} ms${diag.warmError ? ' · error ' + diag.warmError : ''} · sessions new ${diag.creates} / cloned ${diag.clones}`,
     ...diag.calls.map((c) => `#${c.id} ${c.kind} [${c.route}] session ${c.session ?? '-'} ${c.sessionMs ?? '-'} ms · first words ${c.firstMs ?? '-'} ms · total ${c.totalMs ?? '…'} ms · ${c.chunks} chunks / ${c.chars} chars · ${c.source ?? '-'} · ${c.outcome}${c.rejected ? '\n   rejected text: ' + JSON.stringify(c.rejected) : ''}`),
   ].join('\n');
-  const draw = () => {
-    box.innerHTML = `<div class="diag-head"><b>AI diagnostics</b><button class="btn ghost sm" id="diagCopy">Copy</button><button class="btn ghost sm" id="diagClose" aria-label="Close diagnostics">×</button></div>
-      <table>${row('Chrome', chrome)}${row('Mode / route', `${mode} / ${currentRoute() ?? 'rules'}`)}${row('availability()', diag.availability || nano)}${row('Warm state', nanoWarmState())}
-      ${row('Warm session create', diag.warmCreateMs + ' ms')}${row('Warm first prompt', diag.warmPromptMs + ' ms')}${diag.warmError ? row('Warm error', diag.warmError) : ''}${row('Sessions new / cloned', `${diag.creates} / ${diag.clones}`)}</table>
-      <ol class="diag-calls">${diag.calls.map((c) => `<li><b>#${c.id} ${c.kind}</b> <span class="mono">${esc(c.route)}</span><br><span class="mono">session ${c.session ?? '-'} ${c.sessionMs ?? '-'} ms · first words ${c.firstMs ?? '-'} ms · total ${c.totalMs ?? '…'} ms · ${c.chunks} chunks / ${c.chars} chars · ${c.source ?? '-'}</span><br><span class="${c.outcome === 'ok' ? 'ok' : c.outcome === 'running' ? '' : 'bad'}">${esc(c.outcome)}</span>${c.rejected ? `<details class="diag-raw"><summary>Rejected AI text (stays on this device)</summary><pre>${esc(c.rejected)}</pre></details>` : ''}</li>`).join('') || '<li>No AI calls yet. Build or Draft note.</li>'}</ol>`;
-    $('#diagCopy').onclick = () => copy(text(), 'Diagnostics copied.');
-    $('#diagClose').onclick = () => box.remove();
+  const openRaw = new Set<number>();
+  const pillState = () => {
+    const n = diag.calls.length;
+    const running = diag.calls.some((c) => c.outcome === 'running');
+    const failed = diag.calls.filter((c) => c.outcome !== 'ok' && c.outcome !== 'running').length;
+    const where = [...new Set(diag.calls.filter((c) => c.outcome === 'ok').map((c) => (c.source === 'in_cloud' ? 'cloud' : 'on-device')))].join(' + ');
+    const status = running ? 'running…' : failed ? `${failed} fell back` : n ? where : `warm: ${nanoWarmState()}`;
+    return { label: `AI diag · ${n} call${n === 1 ? '' : 's'} · ${status}`, tone: running ? 'busy' : failed ? 'bad' : n ? 'ok' : 'idle' };
   };
+  const draw = () => {
+    body.innerHTML = `<table>${row('Chrome', chrome)}${row('Mode / route', `${mode} / ${currentRoute() ?? 'rules'}`)}${row('availability()', diag.availability || nano)}${row('Warm state', nanoWarmState())}
+      ${row('Warm session create', diag.warmCreateMs + ' ms')}${row('Warm first prompt', diag.warmPromptMs + ' ms')}${diag.warmError ? row('Warm error', diag.warmError) : ''}${row('Sessions new / cloned', `${diag.creates} / ${diag.clones}`)}</table>
+      <ol class="diag-calls">${diag.calls.map((c) => `<li><b>#${c.id} ${c.kind}</b> <span class="mono">${esc(c.route)}</span><br><span class="mono">session ${c.session ?? '-'} ${c.sessionMs ?? '-'} ms · first words ${c.firstMs ?? '-'} ms · total ${c.totalMs ?? '…'} ms · ${c.chunks} chunks / ${c.chars} chars · ${c.source ?? '-'}</span><br><span class="${c.outcome === 'ok' ? 'ok' : c.outcome === 'running' ? '' : 'bad'}">${esc(c.outcome)}</span>${c.rejected ? `<details class="diag-raw" data-call="${c.id}" ${openRaw.has(c.id) ? 'open' : ''}><summary>Rejected AI text (stays on this device)</summary><pre>${esc(c.rejected)}</pre></details>` : ''}</li>`).join('') || '<li>No AI calls yet. Build or Draft note.</li>'}</ol>`;
+    body.querySelectorAll<HTMLDetailsElement>('details[data-call]').forEach((d) => d.addEventListener('toggle', () => { const id = Number(d.dataset.call); if (d.open) openRaw.add(id); else openRaw.delete(id); }));
+    const ps = pillState();
+    box.querySelector('#diagPillText')!.textContent = ps.label;
+    pill.dataset.tone = ps.tone;
+  };
+  box.querySelector<HTMLButtonElement>('#diagCopy')!.onclick = () => copy(text(), 'Diagnostics copied.');
   let queued = false;
   onDiag(() => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; if (box.isConnected) draw(); }); } });
   onWarmChange(() => box.isConnected && draw());
-  draw();
+  place(); draw();
 }
 
 function renderLedger() {

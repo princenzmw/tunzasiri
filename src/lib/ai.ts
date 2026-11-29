@@ -540,6 +540,26 @@ export function fillCover(raw: string, i: CoverInput, partial = false): string |
   return t.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
+/**
+ * Deterministic final layout for AI-written notes (no extra AI call): greeting on its own line followed by a blank
+ * line, exactly one blank line between paragraphs, bullet lines kept together, "Proof ID" capitalised, and a short
+ * sign-off in the note's language when the model ended without one.
+ */
+const SIGN_OFF_TEXT: Record<Lang, string> = { en: 'Thank you for your time.', sw: 'Asante kwa muda wako.' };
+const HAS_SIGN_OFF = /\b(thank you|thanks|kind regards|best regards|warm regards|regards|sincerely|yours faithfully|asante)\b/i;
+export function polishCover(text: string, lang: Lang): string {
+  const lines = text.replace(/\r/g, '').split('\n').map((l) => l.trim()).filter(Boolean);
+  if (!lines.length) return text.trim();
+  const isBullet = (l: string) => /^\s*\u2022 /.test(l);
+  let out = '';
+  lines.forEach((l, k) => { out += k === 0 ? l : (isBullet(l) && isBullet(lines[k - 1]) ? '\n' : '\n\n') + l; });
+  out = out.replace(/\bproof[ -]?id\b/gi, 'Proof ID');
+  const paras = out.split('\n\n');
+  const last = paras[paras.length - 1];
+  if (!(HAS_SIGN_OFF.test(last) && !isBullet(last))) out += '\n\n' + SIGN_OFF_TEXT[lang];
+  return out;
+}
+
 /** Model text must contain no figures of its own (tokens removed first). */
 export function coverHasOwnFigures(raw: string): boolean {
   return extractNumbers(normalizeTokens(raw).replace(/\{[A-Z_]+\}/g, '')).some((x) => x.n >= 10 || x.pct);
@@ -620,9 +640,10 @@ export async function coverNote(i: CoverInput, onText: (filled: string) => void)
     const filled = fillCover(raw, i);
     if (!filled) throw reject('placeholder missing');
     if (STRAY_PLACEHOLDER.test(filled)) throw reject('wording check failed: unfilled placeholder');
+    const final = polishCover(filled, i.lang);
     if (source === 'on_device') setWarm('warm');
     endCall(c, 'ok');
-    return { value: filled, source, ms: c.totalMs ?? 0, bytes: new TextEncoder().encode(prompt).length, payload: JSON.stringify(payload, null, 2) };
+    return { value: final, source, ms: c.totalMs ?? 0, bytes: new TextEncoder().encode(prompt).length, payload: JSON.stringify(payload, null, 2) };
   } catch (e) { endCall(c, String((e as any)?.message ?? e).slice(0, 160)); why(e); return undefined; }
 }
 

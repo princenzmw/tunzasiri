@@ -4,7 +4,7 @@ import { SAMPLE } from '../src/lib/sample';
 import { CLAIMS, PRESETS, computeAll } from '../src/lib/proof';
 import { InferenceMode } from 'firebase/ai';
 import { resolveMode } from '../src/lib/firebase';
-import { minimizeSelection, pickPayload, pickPrompt, scrubRequest, payloadHasNoFigures, coverPayload, coverPrompt, fillCover, coverHasOwnFigures, PERIOD_TOKEN, BULLETS_TOKEN, PROOF_TOKEN, routeFor, withTimeout, sourceOf, describeAIError, coverTemplate, STREAM_STALL_MS, placeBullets, coverBullets, coverWordingProblem, coverUsesAI, firstBudget, AI_TIMEOUT_MS, COLD_BUDGET_MS, DEVICE_FIRST_MS, DEVICE_CAP_MS, CLOUD_CAP_MS, budgetFor, drainStream, tidyCover, normalizeTokens, previewCover, type DiagCall, coverClaims } from '../src/lib/ai';
+import { minimizeSelection, pickPayload, pickPrompt, scrubRequest, payloadHasNoFigures, coverPayload, coverPrompt, fillCover, coverHasOwnFigures, PERIOD_TOKEN, BULLETS_TOKEN, PROOF_TOKEN, routeFor, withTimeout, sourceOf, describeAIError, coverTemplate, STREAM_STALL_MS, placeBullets, coverBullets, coverWordingProblem, coverUsesAI, firstBudget, AI_TIMEOUT_MS, COLD_BUDGET_MS, DEVICE_FIRST_MS, DEVICE_CAP_MS, CLOUD_CAP_MS, budgetFor, drainStream, tidyCover, normalizeTokens, previewCover, type DiagCall, coverClaims, polishCover } from '../src/lib/ai';
 
 const txns = parseAll(SAMPLE);
 const facts = computeAll(CLAIMS.map((c) => c.id), { txns, rentKES: 18000 });
@@ -420,5 +420,27 @@ describe('perspective check is precise: only the requester\'s voice is rejected'
     const examples = pr.split(/Example \d:\n/).slice(1);
     expect(examples).toHaveLength(2);
     for (const ex of examples) { expect(ex).not.toMatch(/\d/); expect(coverWordingProblem(ex.trim()), ex).toBeUndefined(); }
+  });
+});
+
+
+describe('polishCover: deterministic layout of AI notes', () => {
+  // Verbatim from Prince's laptop (Chrome 158, Gemini Nano), after placeholders were filled
+  const prince = "Hello,\nThank you for requesting my mobile-money statement. I've attached a verified summary covering Sep 2026 – Nov 2026 which contains all the relevant information. It confirms:\n\n\u2022 Statement period: Sep 2026 – Nov 2026 (3 months, 54 transactions checked)\n\nThis summary can be verified with my proof ID TS-ECF6-D7F8-0CDA.\nPlease don't hesitate to contact me if you require any further clarification.";
+  it("Prince's note: blank line after greeting, one blank line between paragraphs, Proof ID, sign-off added", () => {
+    expect(polishCover(prince, 'en')).toBe("Hello,\n\nThank you for requesting my mobile-money statement. I've attached a verified summary covering Sep 2026 – Nov 2026 which contains all the relevant information. It confirms:\n\n\u2022 Statement period: Sep 2026 – Nov 2026 (3 months, 54 transactions checked)\n\nThis summary can be verified with my Proof ID TS-ECF6-D7F8-0CDA.\n\nPlease don't hesitate to contact me if you require any further clarification.\n\nThank you for your time.");
+  });
+  it('keeps several bullets together and collapses extra blank lines', () => {
+    const t = polishCover('Hello,\n\n\n\nIt confirms:\n\u2022 a\n\n\u2022 b\n  \u2022 c\n\n\n\nThanks for your time.', 'en');
+    expect(t).toBe('Hello,\n\nIt confirms:\n\n\u2022 a\n\u2022 b\n\u2022 c\n\nThanks for your time.');
+  });
+  it('does not add a second sign-off; adds one in Kiswahili when needed', () => {
+    expect(polishCover('Hello,\nI share my summary. Thank you for your time and consideration.', 'en').match(/Thank you/g)).toHaveLength(1);
+    expect(polishCover('Habari,\nNinashiriki muhtasari wangu.', 'sw').endsWith('\n\nAsante kwa muda wako.')).toBe(true);
+    expect(polishCover('Hello,\nproof-id x. Proof id y.', 'en')).toContain('Proof ID x. Proof ID y.');
+  });
+  it('a polished note still passes the figure and wording checks', () => {
+    const t = polishCover(prince, 'en');
+    expect(coverWordingProblem(t.replace(/\u2022[^\n]*/g, '').replace(/TS-[\w-]+/g, '').replace(/\d/g, ''))).toBeUndefined();
   });
 });
