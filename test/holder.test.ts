@@ -7,7 +7,7 @@ import { compute, computeAll, CLAIMS } from '../src/lib/proof';
 import { SAMPLE, SAMPLE_STATEMENT } from '../src/lib/sample';
 import { encodeCompact, decodeCompact, verifyProof, proofHash, checkCoverNote, checkSentence, type Proof } from '../src/lib/verify';
 import { coverClaims, coverTemplate } from '../src/lib/ai';
-import { toItems, pagesToText } from '../src/lib/pdf';
+import { toItems, pagesToText, headerLines } from '../src/lib/pdf';
 
 describe('masking', () => {
   it('names: first letter of each name, the rest as stars', () => {
@@ -47,6 +47,12 @@ describe('statement header', () => {
   it('reads the header when the PDF text runs it into one line', () => {
     const h = holderFromText('M-PESA STATEMENT Customer Name: AMANI WANJIRU Mobile Number: 254712345512 Email Address: x@example.com Statement Period: 01 Sep 2026 - 30 Nov 2026');
     expect(h).toEqual({ name: 'A**** W******', phone: '07*****512', source: 'statement' });
+  });
+  it('PDF header read from positions when the value sits a point above its label (real Safaricom layout shape)', () => {
+    const it = (s: string, x: number, y: number) => ({ s, x, y, w: 50, h: 8 });
+    const page = [it('M-PESA STATEMENT', 227, 778), it('AMANI WANJIRU', 195, 748.5), it('Customer Name:', 38, 747.5), it('0712345512', 195, 731.5), it('Mobile Number:', 38, 730.5), it('x@example.com', 195, 714.5), it('Email Address:', 38, 713.5)];
+    expect(holderFromText(headerLines(page))).toEqual({ name: 'A**** W******', phone: '07*****512', source: 'statement' });
+    expect(headerLines([it('Receipt No.', 38, 700)])).toBe('');
   });
   it('missing header parts are stated, never guessed', () => {
     expect(holderFromText('Receipt No. Completion Time')).toEqual({ name: undefined, phone: undefined, source: 'none' });

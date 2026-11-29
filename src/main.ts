@@ -133,8 +133,10 @@ function shell() {
     <div class="seg" role="radiogroup" aria-label="AI mode">
       ${MODES.map((m) => `<button class="seg-btn" role="radio" aria-checked="false" data-mode="${m.id}">${icon(m.ic)}<span><b>${m.label}</b><small>${m.sub}</small></span></button>`).join('')}
     </div>
+    <details class="ai-more" id="aiMore"><summary><span class="ai-line" id="aiLine">Checking for on-device AI…</span><span class="ai-toggle">Details${icon('arrow')}</span></summary>
     <div class="nano" id="nanoBox"></div>
     <p class="fine modenote">Cloud assist uses Google's Gemini API free tier, where people at Google may read prompts. That's why prompts hold fact names only: never amounts, names or phone numbers. For users 18+ outside the EEA, UK and Switzerland. You can switch any time; the choice is remembered on this device.</p>
+    </details>
   </section>
 
   <ol class="steps">
@@ -358,6 +360,13 @@ function renderNano() {
     html = `<div class="nano-card muted">${icon('chip')}<div><b>On-device AI isn't available in this browser${sim}.</b><small>${why} Gemini Nano needs desktop Chrome on a capable computer; phones and other browsers use cloud assist or Offline Rules.</small></div></div>`;
   }
   box.innerHTML = html;
+  // One short line up front; the full explanation (and the free-tier note) sits behind Details.
+  const tail = mode === 'rules' ? 'Offline Rules: no AI, every figure verified.' : mode === 'device' ? 'On-device only: no cloud.' : configured ? 'Cloud assist sees fact names only, never figures.' : 'Built-in rules, every figure verified.';
+  const head = nanoReady() ? 'Gemini Nano ready on this device.' : !simulatedNoNano && (nano === 'downloadable' || nano === 'downloading' || downloading) ? 'Gemini Nano can run on this device.' : nano === 'checking' ? 'Checking for on-device AI…' : 'No on-device AI in this browser.';
+  $('#aiLine').innerHTML = `${icon('chip')}<span><b>${head}</b> ${tail}</span>`;
+  const more = $<HTMLDetailsElement>('#aiMore');
+  if (!more.dataset.touched && !simulatedNoNano && (nano === 'downloadable' || nano === 'downloading' || downloading)) more.open = true; // an action is waiting
+  more.ontoggle = () => { more.dataset.touched = '1'; };
   const dl = document.querySelector<HTMLButtonElement>('#nanoDl');
   if (dl) dl.onclick = startNanoDownload;
 }
@@ -823,6 +832,9 @@ function startDiag() {
     </div>
     <button class="diag-pill" id="diagPill" type="button" aria-label="Expand AI diagnostics. Drag, or press Alt and an arrow key, to move it."><span class="diag-dot" aria-hidden="true"></span><span id="diagPillText">AI diag</span>${grip}</button>`;
   document.body.append(box);
+  // Top corners sit below the sticky header, so the panel never covers the mode pill.
+  const topH = () => document.documentElement.style.setProperty('--top-h', `${document.querySelector<HTMLElement>('.top')?.offsetHeight ?? 64}px`);
+  topH(); addEventListener('resize', topH);
   const head = box.querySelector<HTMLElement>('.diag-head')!;
   const pill = box.querySelector<HTMLButtonElement>('#diagPill')!;
   const body = box.querySelector<HTMLElement>('#diagBody')!;
