@@ -52,10 +52,10 @@ await downloadModel.initializeDeviceModel((p) => progressBar(p));
 - **No-framework TypeScript + Vite**, installable PWA with an offline app shell and self-hosted fonts, so it is fast on mobile data and works with no connection. No compression library is shipped: the QR/link codec uses the browser's native `CompressionStream('deflate-raw')`.
 - `parse.ts`: SMS and statement parsers; keeps statement seconds, normalises newest-first statements and orders same-minute rows by balance continuity.
 - `proof.ts`: 12 deterministic claims with transaction lineage and kept-private counters.
-- `verify.ts`: figure and leak checks, balance chain, canonical SHA-256 Proof ID, and a lossless compact codec (native deflate-raw + base64url, ≈400 chars, 4 KB decode cap) for QR codes and links.
+- `verify.ts`: figure and leak checks, balance chain, canonical SHA-256 Proof ID, and a lossless compact codec (native deflate-raw + base64url, ≈600 chars, 4 KB decode cap) for QR codes and links.
 - `ai.ts`: hybrid routing, zero-figure payloads, placeholder cover notes, timeouts, minimisation guard.
 - **Firebase:** AI Logic, App Check (reCAPTCHA Enterprise), Remote Config (`cloud_model`, `prompt_version`, `mode_default`), Anonymous Auth + Firestore hash-only registry, Hosting.
-- **261 unit tests** plus a scripted browser hand-test (real clicks, typing and PDF upload on desktop and a 390×844 phone viewport) covering all three modes, network-level zero-figure checks, QR decoding, tamper detection, timeouts and offline use.
+- **264 unit tests** plus a scripted browser hand-test (real clicks, typing and PDF upload on desktop and a 390×844 phone viewport) covering all three modes, network-level zero-figure checks, QR decoding, tamper detection, timeouts and offline use.
 
 ## How it is different
 - **Spending trackers** answer *"where did my money go?"* for the account owner. TunzaSiri solves **outbound data minimization**: answering *"what is the minimum I must prove to an outside party, and how can they verify it independently?"*

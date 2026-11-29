@@ -36,7 +36,7 @@ The user picks **Auto Hybrid** (default), **On-Device Only** or **Offline Rules*
 | Verify figures, balance chain, identifier leaks | Browser: deterministic verifier | Parsed transactions |
 | Draft proof, user ticks facts, Proof ID recomputed live | Browser: WebCrypto SHA-256 | The proof object |
 | Seal: register the hash | Firestore (hash, requester type, claim count, date) | No figures, no names |
-| Share: QR code / link / WhatsApp / Web Share / PDF / file | Proof travels in the URL fragment `#v=…` (never sent to a server) | Compact, lossless proof (≈400 chars) |
+| Share: QR code / link / WhatsApp / Web Share / PDF / file | Proof travels in the URL fragment `#v=…` (never sent to a server) | Compact, lossless proof (≈600 chars, QR level L at whole pixels per module so a phone reads it off a laptop screen) |
 | Cover note (English / Kiswahili) | Nano or cloud assist writes words with placeholders; device fills figures | Fact names and placeholder tokens |
 
 **Recipient check.** Opening a `#v=` link (or scanning the QR) shows a full-screen card: the browser decodes the compact proof, recomputes its SHA-256 and compares it with the Proof ID inside the link (works offline), then checks the hash-only registry. A changed figure shows **Not valid**. A match shows **Unchanged since issued**, with the honest limit spelled out: this confirms the card was not edited after TunzaSiri issued it, not that Safaricom certified the underlying SMS.
@@ -61,7 +61,7 @@ The user picks **Auto Hybrid** (default), **On-Device Only** or **Offline Rules*
 ```bash
 npm install
 npm run dev     # Chrome with Gemini Nano enabled for the on-device path
-npm test        # 261 Vitest tests: account-holder masking, parsers (incl. synthetic Safaricom-layout PDFs and a heavy-services user), every service pattern, ordering, claims, zero-figure payloads, placeholders, routing, codec, tamper
+npm test        # 264 Vitest tests: account-holder masking, QR level, quiet zone and 1x decode, parsers (incl. synthetic Safaricom-layout PDFs and a heavy-services user), every service pattern, ordering, claims, zero-figure payloads, placeholders, routing, codec, tamper
 npm run build   # type check + production bundle + service worker
 ```
 Demo URL parameters (synthetic data): `/?demo`, `/?demo=lender&statement`, `/?demo=employer`, `/?demo&tamper`, `/?demo&seal`, `/?demo&note`, `/?nonano` (behave as a device without Nano), `/?mode=rules|device|auto`.

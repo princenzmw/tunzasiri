@@ -770,16 +770,41 @@ async function ensureShare() {
 }
 const link = () => (share?.hash === hash ? share.url : '');
 
+/** Centred layouts can land the QR on a half pixel, which blurs every module edge at 1x: nudge it onto whole pixels. */
+function snapQr(el: Element | null) {
+  if (!(el instanceof SVGElement)) return;
+  el.style.transform = '';
+  requestAnimationFrame(() => {
+    const r = el.getBoundingClientRect();
+    const dx = Math.round(r.x) - r.x, dy = Math.round(r.y) - r.y;
+    if (Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01) el.style.transform = `translate(${dx.toFixed(3)}px, ${dy.toFixed(3)}px)`;
+  });
+}
+
 async function renderQr() {
   if (!proof) return;
   const h = hash;
   const sh = await ensureShare();
   if (!sh || h !== hash) return;
   const url = sh.compact ? sh.url : `${location.origin}/#id=${hash}`;
-  const svg = qrSvg(url, `QR code for Proof ID ${shortHash(hash)}`);
+  const label = `QR code for Proof ID ${shortHash(hash)}`;
   const cap = sh.compact ? '' : `<small class="qr-cap">${QR_FALLBACK_CAPTION}</small>`;
-  $('#qrWrap').innerHTML = `${svg}<small class="mono">${shortHash(hash)}</small>${cap}`;
-  $('#qrPrint').innerHTML = `${svg}${cap}`;
+  // Share card: whole CSS pixels per module, at least ~240px on a laptop; on a phone, as wide as fits up to ~280px.
+  const wide = matchMedia('(min-width: 700px)').matches;
+  const room = Math.max(160, ($('#shareCard').clientWidth || innerWidth) - 72);
+  const big = wide ? qrSvg(url, label, { px: 260, maxPx: Math.min(340, room) }) : qrSvg(url, label, { px: Math.min(280, room), maxPx: Math.min(300, room) });
+  $('#qrWrap').innerHTML = `${big}<small class="mono">${shortHash(hash)}</small>${cap}`;
+  snapQr($('#qrWrap .qr'));
+  // Proof card: a thumbnail that opens the code enlarged (and prints at a fixed size).
+  $('#qrPrint').innerHTML = `<button type="button" class="qr-thumb" id="qrZoom" aria-haspopup="dialog" aria-label="Enlarge QR code for Proof ID ${shortHash(hash)}">${qrSvg(url, label)}<span class="qr-zoom-hint">${icon('expand')}<span>Enlarge</span></span></button>${cap}`;
+  $('#qrZoom').onclick = () => {
+    const fit = Math.min(innerWidth - 80, innerHeight - 200, 460);
+    void dialog(`<h2 id="dlgTitle">${icon('qr')} Scan this proof</h2>
+      <p class="fine">Point a phone camera at the code. It opens the proof in the phone's browser, which re-checks every figure offline.</p>
+      <div class="qr-big">${qrSvg(url, label, { px: fit, maxPx: fit })}<small class="mono">${shortHash(hash)}</small></div>
+      <div class="dlg-actions"><button class="btn primary" value="ok" autofocus>Close</button></div>`);
+    setTimeout(() => snapQr(document.querySelector('.qr-big .qr')), 300); // after the open animation
+  };
   updateShare();
   const ns = $<HTMLButtonElement>('#nativeShare');
   const data = { title: 'TunzaSiri proof', text: `Verified financial summary · ${shortHash(hash)}`, url: sh.url };
@@ -1268,6 +1293,11 @@ async function openShared() {
   // Chrome already has Nano: load it into memory in the background so the first real request is fast (no download, no network).
   onWarmChange(() => renderNano());
   if (q0.has('diag')) startDiag();
+  let qrT = 0; // keep the share QR at whole pixels per module when the window changes width
+  let qrW = innerWidth;
+  let snapT = 0; // and on whole pixels after scrolling (content above can sit at fractional heights)
+  addEventListener('scroll', () => { clearTimeout(snapT); snapT = window.setTimeout(() => { if (!$('#shareCard').hidden) snapQr($('#qrWrap .qr')); }, 120); }, { passive: true });
+  addEventListener('resize', () => { if (innerWidth === qrW) return; qrW = innerWidth; clearTimeout(qrT); qrT = window.setTimeout(() => { if (!$('#shareCard').hidden) void renderQr(); }, 200); });
   if (mode !== 'rules' && nanoReady()) void warmNano();
   void flagsDone.then((f) => {
     if (!explicit && ['auto', 'device', 'rules'].includes(f.mode_default)) { mode = f.mode_default as Mode; setStatus(); }

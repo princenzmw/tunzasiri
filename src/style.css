@@ -284,9 +284,18 @@ textarea.short { min-height: 90px; }
 .proof .fine { margin-top: 10px; }
 .seal-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 16px; }
 
-.share { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: start; }
-.qr-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px; background: #fff; border-radius: 16px; border: 1px solid var(--line); box-shadow: var(--shadow); }
-.qr-wrap .qr { width: 196px; height: 196px; display: block; }
+.share { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+.share-actions { flex: 1 1 240px; min-width: 0; }
+.qr-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px; background: #fff; border-radius: 16px; border: 1px solid var(--line); box-shadow: var(--shadow); margin-inline: auto; max-width: 100%; }
+/* Sized in whole CSS pixels per module by qrSvg; never scaled by CSS, so every module stays a sharp square. */
+.qr-wrap .qr, .qr-big .qr { display: block; max-width: none; image-rendering: pixelated; image-rendering: crisp-edges; }
+.qr-big { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px; background: #fff; border-radius: 16px; border: 1px solid var(--line); justify-self: center; }
+.qr-big small { color: #3b4a45; font-size: .76rem; }
+.qr-thumb { position: relative; display: block; padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: 6px; width: 104px; }
+.qr-thumb:focus-visible { outline: 3px solid var(--brand); outline-offset: 3px; }
+.qr-zoom-hint { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 4px; font-size: .72rem; color: var(--muted); }
+.qr-zoom-hint .ic { width: 13px; height: 13px; }
+.qr-thumb:hover .qr-zoom-hint { color: var(--brand); }
 .qr-wrap small { color: #3b4a45; font-size: .76rem; }
 .share-actions .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .reg { margin-top: 12px; font-size: .85rem; color: var(--muted); display: flex; gap: 6px; align-items: flex-start; }
@@ -408,6 +417,7 @@ dialog[open] { animation: pop .25s cubic-bezier(.2,.8,.2,1.1); }
   main, .results, .col-main, .card { display: block; padding: 0; margin: 0; border: 0; box-shadow: none; max-width: none; }
   .proof { border: 1px solid #999; box-shadow: none; }
   .qr-print { display: block; width: 120px; } .qr-print .qr { width: 120px; height: 120px; }
+  .qr-thumb { width: 120px; } .qr-zoom-hint { display: none; }
   .box { display: none; }
 }
 
