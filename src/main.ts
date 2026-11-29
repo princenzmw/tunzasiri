@@ -101,7 +101,7 @@ function shell() {
 <header class="top">
   <a class="brand" href="/" aria-label="TunzaSiri home">
     <span class="mark" aria-hidden="true">${icon('shield')}</span>
-    <span class="brand-text"><b>TunzaSiri</b><small>Share the proof, not the statement</small></span>
+    <span class="brand-text"><b>TunzaSiri</b><small>Verified M-Pesa proofs</small></span>
   </a>
   <div class="top-right">
     <div id="status" class="status" role="status" aria-live="polite"></div>
@@ -113,8 +113,8 @@ function shell() {
   <section class="hero">
     <div class="hero-copy">
       <p class="eyebrow">Private by design · Built for M-Pesa</p>
-      <h1>Share the proof,<br /><em>not your whole statement.</em></h1>
-      <p class="lede">Landlords, lenders and employers ask for months of M-Pesa history, exposing everyone you pay. TunzaSiri reads it inside this browser tab, keeps only the few facts they need, checks every figure with code, and seals a proof they can verify in one scan.</p>
+      <h1>Keep your secrets,<br /><em>share the proof.</em></h1>
+      <p class="lede">Landlords, lenders and employers ask for months of M-Pesa history, which shows everyone you pay. TunzaSiri reads it inside this browser tab, keeps only the few facts they need, checks every figure with code, and seals a proof they can verify in one scan.</p>
       <ul class="trust">
         <li>${icon('lock')}<span><b>Raw data never leaves this tab</b>Parsing and PDF reading run locally</span></li>
         <li>${icon('cloud')}<span><b>The cloud sees zero figures</b>Only fact names. Your numbers are filled in on your device</span></li>
@@ -229,7 +229,7 @@ function shell() {
           <div class="inline"><label for="lang" class="sr">Language</label><select id="lang"><option value="en">English</option><option value="sw">Kiswahili</option></select>
           <button class="btn" id="cover">${icon('wand')}<span>Draft note</span></button></div>
         </div>
-        <p class="hint">AI writes only the polite words around three placeholders: <code>{PERIOD}</code>, <code>{CLAIMS_BULLETS}</code> and <code>{PROOF_ID}</code>. Your device fills in the verified facts, in English or Kiswahili. The model never sees them.</p>
+        <p class="hint">In English, AI writes only the polite words around three placeholders: <code>{PERIOD}</code>, <code>{CLAIMS_BULLETS}</code> and <code>{PROOF_ID}</code>. Your device fills in the verified facts, so the model never sees them. Kiswahili notes use wording written by people.</p>
         <div class="note-out" id="note" aria-live="polite" tabindex="0">Seal your proof, then draft a polite note to send with it.</div>
         <div class="row" id="noteSrc"></div>
       </div>

@@ -1,18 +1,18 @@
 # Devpost submission: TunzaSiri
 
 **Project name:** TunzaSiri
-**Tagline:** Share a verified M-Pesa proof, not your whole statement. On every device, with zero figures sent to the cloud
+**Tagline:** Keep your secrets, share the proof. A verified M-Pesa summary for landlords, lenders and employers, on any device, with zero figures sent to the cloud
 **Platform:** Web (any modern browser; Gemini Nano on desktop Chrome; installable PWA)
 **Built with:** `firebase-ai-logic`, `gemini-nano`, `gemini-3.5-flash-lite`, `firebase-app-check`, `recaptcha-enterprise`, `firebase-remote-config`, `firebase-authentication`, `cloud-firestore`, `firebase-hosting`, `typescript`, `vite`, `vitest`, `pdf.js`, `pwa`
 
 ## Inspiration
 In Kenya, almost every routine financial application starts with the same demand: *"Send me your last six months of M-Pesa statements."* Landlords ask for it before signing a lease. Digital lenders and SACCOs ask before approving credit. Employers sometimes ask before extending an offer.
 
-That statement is one of the most revealing personal records a person carries. It exposes the names and phone numbers of everyone you send money to, your clinic and pharmacy visits, religious giving, betting activity, and family support. A landlord only needs to know three things: whether your income covers rent, whether it is steady, and whether you already pay rent on time. Instead of three facts, the tenant hands over six months of private life.
+That statement is one of the most revealing personal records a person carries. It exposes the names and phone numbers of everyone you send money to, your clinic and pharmacy visits, religious giving, betting activity, and family support. A landlord only needs to know three things: whether your income covers rent, whether it is steady, and whether you already pay rent on time. To answer those three questions, the tenant hands over six months of private life.
 
 As a student renting in Nairobi, I've seen landlords and lenders ask for six months of full M-Pesa statements just to prove I can pay. That hands over every person I've ever sent money to. TunzaSiri lets anyone share only the verified facts that were asked for, instead of the whole statement.
 
-Kenya's Data Protection Act (2019) states that personal data collection should stay limited to what is necessary. TunzaSiri ("keep the secret" in Swahili) turns minimal disclosure into a 30-second workflow on a laptop or phone, and the recipient checks it with one scan.
+Kenya's Data Protection Act (2019) states that personal data collection should stay limited to what is necessary. TunzaSiri ("keep the secret" in Swahili) lets a person share only those facts from a laptop or phone, and the recipient checks them with one scan.
 
 ## What it does
 1. **Who is asking:** Landlord / agent, Lender / SACCO, Employer / HR, or someone else (with what they asked for), plus the proposed rent or loan amount.
@@ -26,7 +26,7 @@ Kenya's Data Protection Act (2019) states that personal data collection should s
 9. **Privacy ledger:** every AI call with where it ran (on-device, cloud, rules), latency, bytes sent and the exact payload, and a live "0 figures sent to cloud" check.
 
 ## How it uses Firebase AI Logic hybrid inference
-The question we designed around: *what about the people whose machines can't run Gemini Nano, and everyone on a phone?* Nano in the browser needs desktop Chrome with lots of disk and memory. So TunzaSiri has three paths and one privacy rule: **the cloud never receives a figure.**
+We designed for the people whose machines can't run Gemini Nano, and for everyone on a phone. Nano in the browser needs desktop Chrome with lots of disk and memory. So TunzaSiri has three paths, and on every one of them **the cloud never receives a figure.**
 
 ```ts
 const ai = getAI(app, { backend: new GoogleAIBackend() });
@@ -46,19 +46,19 @@ await downloadModel.initializeDeviceModel((p) => progressBar(p));
 - **Identical prompts for Nano and the cloud**, both figure-free, so a `PREFER_ON_DEVICE` fallback can never leak data.
 - **Cover note with placeholders:** the cloud receives `{ requester, language, placeholders: ['{PERIOD}', '{CLAIMS_BULLETS}', '{PROOF_ID}'] }` and nothing else. The device substitutes the verified facts after the reply and rejects any note with a dropped placeholder or invented figure.
 - **Honest source reporting:** the ledger shows `inferenceSource`; if the SDK doesn't report it, we label the call as cloud rather than over-claim on-device privacy.
-- **Fails safe:** an 8 s first-words limit for the cloud (30 s on-device), a 5 s stream-stall timer reset by every chunk, aborted calls that can never leak late text onto the screen, HTTP 429 and App Check failures degrade silently to the rules engine, a 5 s non-blocking registry (a blocked Firebase never freezes Build or Seal), and **Offline Rules mode makes literally zero outbound network requests** (fonts are self-hosted; Firebase is never even loaded).
+- **Fails safe:** an 8 s first-words limit for the cloud (30 s on-device), a 5 s stream-stall timer reset by every chunk, aborted calls that can never leak late text onto the screen, HTTP 429 and App Check failures degrade silently to the rules engine, a 5 s non-blocking registry (a blocked Firebase never freezes Build or Seal), and **Offline Rules mode makes zero outbound network requests** (fonts are self-hosted; Firebase is never even loaded).
 
 ## How we built it
 - **No-framework TypeScript + Vite**, installable PWA with an offline app shell and self-hosted fonts, so it is fast on mobile data and works with no connection. No compression library is shipped: the QR/link codec uses the browser's native `CompressionStream('deflate-raw')`.
 - `parse.ts`: SMS and statement parsers; keeps statement seconds, normalises newest-first statements and orders same-minute rows by balance continuity.
-- `proof.ts`: 12 deterministic claims with transaction lineage and kept-private counters.
+- `proof.ts`: 18 claims (15 read from the statement, 3 declared by the user) with transaction lineage and kept-private counters.
 - `verify.ts`: figure and leak checks, balance chain, canonical SHA-256 Proof ID, and a lossless compact codec (native deflate-raw + base64url, ≈600 chars, 4 KB decode cap) for QR codes and links.
 - `ai.ts`: hybrid routing, zero-figure payloads, placeholder cover notes, timeouts, minimisation guard.
 - **Firebase:** AI Logic, App Check (reCAPTCHA Enterprise), Remote Config (`cloud_model`, `prompt_version`, `mode_default`), Anonymous Auth + Firestore hash-only registry, Hosting.
 - **278 unit tests** plus a scripted browser hand-test (real clicks, typing and PDF upload on desktop and a 390×844 phone viewport) covering all three modes, network-level zero-figure checks, QR decoding, tamper detection, timeouts and offline use.
 
 ## How it is different
-- **Spending trackers** answer *"where did my money go?"* for the account owner. TunzaSiri solves **outbound data minimization**: answering *"what is the minimum I must prove to an outside party, and how can they verify it independently?"*
+- **Spending trackers** answer *"where did my money go?"* for the account owner. TunzaSiri answers a question about an outside party: *"what is the minimum I must prove to them, and how can they verify it themselves?"*
 - **Manual PDF black-out editors** require users to redact line by line and cannot condense 54 transactions into verified multi-month statements, detect an edited SMS balance chain, or give the recipient a QR code that proves the summary was not altered.
 
 ## How TunzaSiri is different from my other entry, SokoMind
@@ -67,8 +67,8 @@ I entered two projects in this hackathon, and they solve different problems for 
 - **TunzaSiri** is for the *customer, tenant or job applicant*: it minimizes what they send **outward** to a landlord, lender or employer, and gives the recipient a QR code to verify it offline. Nothing in it keeps books or reads receipts.
 
 ## Honest limits
-- **"Unchanged since issued", not "Authentic".** The recipient card confirms the card was not edited after TunzaSiri issued it, not that Safaricom certified the statement.
-- **Whose statement is it?** The proof binds to the masked account holder printed on the statement header (name initials and the last 3 digits of the phone number). Safaricom statements are not digitally signed for third parties, so TunzaSiri cannot detect a statement forged from scratch; what it can do is tie the proof to the holder printed on the statement and let the recipient match that against the sender's ID and phone, the same check a landlord already does in person. An edited statement still shows up as balance-chain breaks. The registry is a convenience (issue date); the offline hash check stands on its own.
+- **The recipient card says "Unchanged since issued".** It confirms the card was not edited after TunzaSiri issued it. It does not mean Safaricom certified the statement.
+- **Whose statement is it?** The proof binds to the masked account holder printed on the statement header (name initials and the last 3 digits of the phone number). Safaricom statements are not digitally signed for third parties, so TunzaSiri cannot detect a statement forged from scratch. It ties the proof to the holder printed on the statement, and the recipient matches that against the sender's ID and phone, the same check a landlord already does in person. An edited statement still shows up as balance-chain breaks. The registry is a convenience (issue date); the offline hash check stands on its own.
 - **Gemini Nano in the browser** runs on desktop Chrome only, with plenty of free disk and memory. Everyone else uses zero-figure cloud assist or Offline Rules, which is why Layer 0 is a complete product.
 - **Free-tier cloud assist.** Google's Gemini API free tier lets people at Google read prompts, so prompts hold fact names only. It is for users 18+ outside the EEA, UK and Switzerland; those users (and anyone offline) use on-device or Offline Rules and lose nothing.
 - **Rent is user-confirmed, never guessed.** TunzaSiri does not infer rent from payee names. The user ticks the recipient they pay (the proof says "the same recipient (chosen by me)"), declares that a sponsor, parent or employer pays it (shown as "Declared by me", never as verified), or marks themselves a first-time renter, which shifts the landlord facts to affordability.
@@ -80,7 +80,7 @@ I entered two projects in this hackathon, and they solve different problems for 
 - **A first on-device request silently starts a multi-GB download.** Auto mode therefore uses Nano only when it is already available, and the download is an explicit button with progress.
 - **Small on-device models over-select.** A deterministic `minimizeSelection` guard keeps the selection to what the requester needs.
 - **False integrity warnings.** Statement rows sharing the same minute, or listed newest-first, could break the balance chain on honest statements; ordering now uses seconds and balance continuity.
-- **Saying only what is true.** The recipient card says "Unchanged since issued", not "Authentic", and adds one plain line: it confirms the card was not edited after TunzaSiri issued it, not that Safaricom certified the underlying SMS.
+- **Saying only what is true.** The recipient card says "Unchanged since issued", never "Authentic", and adds one plain line explaining that this is not a Safaricom certificate.
 
 ## Accomplishments we are proud of
 - One privacy rule that holds on every device: zero figures leave the phone or laptop, verified in tests and in the browser's network log.
@@ -88,7 +88,7 @@ I entered two projects in this hackathon, and they solve different problems for 
 - Verified live on Chrome 158.0.8127.88 (Windows 11, AMD Radeon 780M): Gemini Nano picked the facts and wrote the English cover note fully on-device, about 9 s each, with 0 bytes sent to the cloud. Cloud assist is protected by App Check.
 
 ## What we learned
-Hybrid AI isn't only about where the model runs; it's about what the model needs to see. Once the cloud only needs names, the privacy promise stays the same whichever path a device can take.
+What the model needs to see mattered more to us than where it runs. Once the cloud only needs fact names, the privacy promise is the same on every path a device can take.
 
 ## What is next
 - Android companion app using Gemini Nano via ML Kit GenAI and the Firebase AI Logic Android SDK.

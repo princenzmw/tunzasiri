@@ -1,4 +1,4 @@
-# TunzaSiri: share the proof, not your whole statement
+# TunzaSiri: verified M-Pesa proofs
 
 **Live:** https://tunzasiri.web.app · Synthetic demo: https://tunzasiri.web.app/?demo
 
@@ -31,15 +31,15 @@ The user picks **Auto Hybrid** (default), **On-Device Only** or **Offline Rules*
 | Step | Where it runs | What it sees |
 |---|---|---|
 | Parse SMS, statement text or PDF (incl. password-protected) | Browser: deterministic parser + `pdf.js` | Raw data, in this tab only |
-| Compute 12 candidate facts | Browser: plain TypeScript | Parsed transactions |
+| Compute 14 candidate facts and the masked account holder | Browser: plain TypeScript | Parsed transactions and the statement header |
 | Choose the minimum facts for this requester | Nano on-device, or cloud assist | **Fact names and meanings only**, plus the scrubbed request |
 | Verify figures, balance chain, identifier leaks | Browser: deterministic verifier | Parsed transactions |
 | Draft proof, user ticks facts, Proof ID recomputed live | Browser: WebCrypto SHA-256 | The proof object |
 | Seal: register the hash | Firestore (hash, requester type, claim count, date) | No figures, no names |
 | Share: QR code / link / WhatsApp / Web Share / PDF / file | Proof travels in the URL fragment `#v=…` (never sent to a server) | Compact, lossless proof (≈600 chars, QR level L at whole pixels per module so a phone reads it off a laptop screen) |
-| Cover note (English / Kiswahili) | Nano or cloud assist writes words with placeholders; device fills figures | Fact names and placeholder tokens |
+| Cover note (English / Kiswahili) | English: Nano or cloud assist writes the words around placeholders. Kiswahili: wording written by people. The device fills in the figures | Placeholder tokens only (English); nothing (Kiswahili) |
 
-**Recipient check.** Opening a `#v=` link (or scanning the QR) shows a full-screen card: the browser decodes the compact proof, recomputes its SHA-256 and compares it with the Proof ID inside the link (works offline), then checks the hash-only registry. A changed figure shows **Not valid**. A match shows **Unchanged since issued**, with the honest limit spelled out: this confirms the card was not edited after TunzaSiri issued it, not that Safaricom certified the underlying SMS.
+**Recipient check.** Opening a `#v=` link (or scanning the QR) shows a full-screen card: the browser decodes the compact proof, recomputes its SHA-256 and compares it with the Proof ID inside the link (works offline), then checks the hash-only registry. A changed figure shows **Not valid**. A match shows **Unchanged since issued**, with one plain line on the limit: it confirms the card was not edited after TunzaSiri issued it, and it is not a Safaricom certificate.
 
 **Resilience.** Cloud AI calls must start answering within 8 s; on-device Gemini Nano gets 30 s for its first words (45 s while the model loads), because integrated-GPU laptops need it. Every streamed chunk resets a 5 s stall timer, so a working stream is never cut short (absolute ceiling 90 s on-device, 20 s cloud), and a timed-out call is aborted so none of its text can reach the screen. Calls clone one warm Nano session instead of starting a new one each time, and `?diag` shows per-call timings. HTTP 429, App Check failures and blocked networks fall back silently to rules or the template. The app learns in the background (5 s cap) whether the cloud is reachable, so Build never waits on a blocked network. Registry writes never block Build or Seal (5 s cap; the status line then reads "Registry offline (local hash verified)"). The app is an installable **PWA** that loads and builds proofs fully offline (self-hosted fonts; the PDF reader and its worker are cached lazily on first PDF open). On Android, the installed app appears in the **share sheet**, so a statement PDF can be shared straight from Files or WhatsApp.
 

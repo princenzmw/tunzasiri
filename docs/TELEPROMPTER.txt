@@ -3,28 +3,28 @@ Before: warm Nano (Build once, then reload). Tab A = tunzasiri.web.app  Tab B = 
 Wait for each [click] to finish before reading the next line.
 
 [0:00  Tab A, headline]
-I'm a student at USIU, renting in Nairobi. Every landlord asks for six months of my M-Pesa statement. That's everyone I pay, my clinic, my church, all to answer three questions. TunzaSiri shares the proof, not the statement.
+I'm a student at USIU, renting in Nairobi. Every landlord asks for six months of my M-Pesa statement. That's everyone I pay, my clinic, my church, all to answer three questions. TunzaSiri lets me send only the facts they need, with proof.
 
 [0:15  Landlord / agent, rent 18000, Demo statement, Build. Cut the Nano wait with the title card]
-This is synthetic demo data. Gemini Nano runs right here on my laptop, through Firebase AI Logic. It takes about ten seconds, so I've cut the wait. It picked only what a landlord needs: income, steady months, my lowest balance, and rent against income. Plus two lines that are always there: the statement period, and the account holder's name and phone, masked. The ledger says zero bytes left my laptop.
+This is synthetic demo data. Gemini Nano runs right here on my laptop, through Firebase AI Logic. It takes about ten seconds, so I've cut the wait. It picked only what a landlord needs: income, steady months, my lowest balance, and rent against income. Two lines are always included: the statement period, and the account holder's name and phone, masked. The ledger says zero bytes left my laptop.
 
 [0:45  Tick a fact, untick it, Seal]
-AI picks which facts. Code computes every number. I stay in control: each tick changes the proof ID. When I'm happy, I seal it.
+The AI picks which facts to show, and code computes every number. Each tick changes the proof ID, and when I'm happy, I seal it.
 
 [1:00  Kiswahili, Draft note]
 It also drafts a polite note. In Kiswahili it uses wording written and checked by people, filled with the same verified facts.
 
 [1:12  Phone camera scans the laptop QR]
-My landlord just scans it. No app, no account. It checks the proof on the phone, offline, and says unchanged since issued. It also tells them to check the masked name and phone against my ID. And it's honest: this is not a Safaricom certificate.
+My landlord scans it with a phone camera, with no app or account. The phone checks the proof offline and says unchanged since issued. It also tells them to check the masked name and phone against my ID, and says plainly that this is not a Safaricom certificate.
 
 [1:40  Copy link, change one letter, Enter]
 If anyone changes even one character, it says not valid.
 
 [1:52  Offline Rules, clear Network, Try to fake it, Build]
-Now, no AI at all. I'll try to fake my statement by raising one salary payment. The running balance no longer adds up, so the card shows a warning. And look at the network tab: nothing was sent. Offline Rules works on any phone, even without data.
+Now, no AI at all. I'll try to fake my statement by raising one salary payment. The running balance no longer adds up, so the card shows a warning. The network tab shows nothing was sent. Offline Rules works on any phone, even without data.
 
 [2:15  Tab B, Landlord, 18000, Demo statement, Build, See exact payload]
-Most phones don't have Nano yet, so cloud assist helps instead. This is everything the cloud receives: fact names and descriptions. No amounts, no names, no phone numbers. My device fills in the figures.
+Most phones don't have Nano yet, so cloud assist helps instead. This is everything the cloud receives: fact names and descriptions, with no amounts, names or phone numbers. My device fills in the figures.
 
 [2:38  Back to the headline]
-Nano on the device first, a cloud that never sees a figure, offline rules for everyone, and code checking every number. TunzaSiri: keep your secrets, share the proof.
+Try it at tunzasiri dot web dot app. TunzaSiri: keep your secrets, share the proof.
