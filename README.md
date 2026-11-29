@@ -61,7 +61,7 @@ The user picks **Auto Hybrid** (default), **On-Device Only** or **Offline Rules*
 ```bash
 npm install
 npm run dev     # Chrome with Gemini Nano enabled for the on-device path
-npm test        # 139 Vitest tests: parsers (incl. synthetic Safaricom-layout PDFs), ordering, claims, zero-figure payloads, placeholders, routing, codec, tamper
+npm test        # 250 Vitest tests: parsers (incl. synthetic Safaricom-layout PDFs and a heavy-services user), every service pattern, ordering, claims, zero-figure payloads, placeholders, routing, codec, tamper
 npm run build   # type check + production bundle + service worker
 ```
 Demo URL parameters (synthetic data): `/?demo`, `/?demo=lender&statement`, `/?demo=employer`, `/?demo&tamper`, `/?demo&seal`, `/?demo&note`, `/?nonano` (behave as a device without Nano), `/?mode=rules|device|auto`.
@@ -69,12 +69,13 @@ Demo URL parameters (synthetic data): `/?demo`, `/?demo=lender&statement`, `/?de
 Deploy: `npm run build && firebase deploy --only hosting,firestore:rules`
 
 ## Project structure
-- `src/lib/parse.ts`: SMS and statement parsers (direction from the Paid In / Withdrawn column; Fuliza, M-Shwari, Pochi, charges, reversals classified), chronological ordering with balance-continuity tie-break; salary paid through a bank's bulk-pay service counts as income; a reversal printed off the running balance is repaired only when the rows on both sides prove it (counted in `?diag`)
+- `src/lib/services.ts`: the M-Pesa / Safaricom service coverage table: 71 statement Details patterns and 12 dedicated SMS formats (Send Money, Pochi, Till, Pay Bill refined by payee: utilities, school, health, NHIF/SHA/NSSF/KRA, betting, banks, SACCOs, lenders; agent and ATM; airtime and bundles; Fuliza draw/repay/fees; M-Shwari, Lock Savings and loans; KCB M-Pesa; Hustler Fund; Ziidi and money market funds; M-Pesa Global and remitters; bank and B2C payments by payer: salary, promotion, betting winnings, lender disbursements; reversals; Bonga; Lipa Mdogo Mdogo; Okoa Jahazi; all charges), each mapped to a category with safe defaults (loan draws and betting winnings are never income), every pattern with an invented example under test
+- `src/lib/parse.ts`: SMS and statement parsers (direction from the Paid In / Withdrawn column; categories from services.ts), chronological ordering with balance-continuity tie-break; salary paid through a bank's bulk-pay service counts as income; a reversal printed off the running balance is repaired only when the rows on both sides prove it (counted in `?diag`)
 - `src/lib/statement.ts`: Safaricom full-statement layout reader (rebuilds columns from PDF text positions; drops headers, summary and footers)
 - `src/lib/kinds.ts`: plumbing for Fuliza, Pochi la Biashara, M-Shwari and KCB M-Pesa rows (placeholders until real row labels are confirmed; no guessed formats)
 - `src/lib/pdf.ts`: client-side PDF reading with password support; picks the layout or plain reading, whichever balances chain
 - `scripts/make-statement-fixture.py`: builds the synthetic multi-page Safaricom-layout test statements in `test/fixtures/`
-- `src/lib/proof.ts`: requester presets (adjusted to how rent is paid), 13 computed and 2 declared claims, kept-private counters; income is grouped by pay month (money that lands on the 25th or later counts for the next month, so a stipend paid on 28 Feb is March's); "at least" figures round down; income is core income (salary, stipend, sponsor, employer, business payments), money from people is opt-in and counted net of money sent to people
+- `src/lib/proof.ts`: requester presets (adjusted to how rent is paid), 14 computed and 3 declared claims, kept-private counters; income is grouped by pay month (money that lands on the 25th or later counts for the next month, so a stipend paid on 28 Feb is March's); "at least" figures round down; average income counts only recurring sources (a payer who paid in at least 6 of every 10 full months with steady amounts; money from a person counts net of what went back to them); one-off business payments and other money from people are shown as a separate "Other money in" fact and count only when opted in; an optional declared monthly income is shown beside the computed figure, marked consistent (within 15%) or different, and never replaces it
 - `src/lib/verify.ts`: figure and leak checks, balance chain, canonical SHA-256, compact QR/link codec
 - `src/lib/ai.ts`: hybrid routing, zero-figure payloads, placeholder cover notes, timeouts
 - `src/lib/firebase.ts`: App Check, Remote Config, Auth, Firestore registry with timeouts
