@@ -1,5 +1,6 @@
-import { getAI, getGenerativeModel, GoogleAIBackend, InferenceMode, Schema, type GenerativeModel } from 'firebase/ai';
-import { firebaseApp, cloudReady, cloudWhy, type Flags } from './firebase';
+import type { GenerativeModel } from 'firebase/ai';
+import { firebaseApp, firebaseAppAsync, sdk, cloudReady, cloudWhy, type Flags } from './firebase';
+import { InferenceMode } from './modes';
 import { CLAIMS, rulesPick, type ClaimId, type ClaimValue } from './proof';
 import { extractNumbers } from './verify';
 
@@ -76,7 +77,7 @@ const pickSchema = {
     withheld: { type: 'array', items: { type: 'string' } },
   },
 };
-const pickCloudSchema = Schema.object({
+const pickCloudSchema = (Schema: NonNullable<ReturnType<typeof sdk>>['Schema']) => Schema.object({
   properties: {
     claims: Schema.array({ items: Schema.object({ properties: { id: Schema.enumString({ enum: CLAIM_IDS }), reason: Schema.string() } }) }),
     withheld: Schema.array({ items: Schema.string() }),
@@ -261,14 +262,16 @@ export function initModels(flags: Flags, mode: Mode, nano: string): InferenceMod
   routedMode = routeFor(mode, nano, simulateNoNano);
   if (routedMode === undefined) return routedMode; // rules: never even initialise Firebase
   const app = firebaseApp();
-  if (!app) return routedMode;
+  const S = sdk();
+  if (!app || !S) return routedMode; // the SDK loads in the background; callers await loadSdk() before routing
+  const { getAI, getGenerativeModel, GoogleAIBackend } = S;
   const ai = getAI(app, { backend: new GoogleAIBackend() });
   pickerModel = getGenerativeModel(ai, {
-    mode: routedMode,
+    mode: routedMode as any,
     onDeviceParams: { createOptions: BASE_OPTS, promptOptions: { responseConstraint: pickSchema } },
-    inCloudParams: { model: flags.cloud_model, generationConfig: { temperature: 0.1, responseMimeType: 'application/json', responseSchema: pickCloudSchema } },
+    inCloudParams: { model: flags.cloud_model, generationConfig: { temperature: 0.1, responseMimeType: 'application/json', responseSchema: pickCloudSchema(S.Schema) } },
   });
-  coverModel = getGenerativeModel(ai, { mode: routedMode, onDeviceParams: { createOptions: BASE_OPTS }, inCloudParams: { model: flags.cloud_model, generationConfig: { temperature: 0.4 } } });
+  coverModel = getGenerativeModel(ai, { mode: routedMode as any, onDeviceParams: { createOptions: BASE_OPTS }, inCloudParams: { model: flags.cloud_model, generationConfig: { temperature: 0.4 } } });
   useWarmSessions(pickerModel); useWarmSessions(coverModel);
   return routedMode;
 }
@@ -294,12 +297,14 @@ export async function onDeviceStatus(): Promise<string> {
 export async function downloadNano(flags: Flags, onProgress: (p: number) => void): Promise<string> {
   const LM = (self as any).LanguageModel;
   if (!LM) return 'unsupported';
-  const app = firebaseApp();
-  if (!app) return 'unavailable';
+  const app = await firebaseAppAsync();
+  const S = sdk();
+  if (!app || !S) return 'unavailable';
   try {
     if (!downloadModel) {
+      const { getAI, getGenerativeModel, GoogleAIBackend } = S;
       const ai = getAI(app, { backend: new GoogleAIBackend() });
-      downloadModel = getGenerativeModel(ai, { mode: InferenceMode.PREFER_ON_DEVICE, inCloudParams: { model: flags.cloud_model } });
+      downloadModel = getGenerativeModel(ai, { mode: InferenceMode.PREFER_ON_DEVICE as any, inCloudParams: { model: flags.cloud_model } });
     }
     await downloadModel.initializeDeviceModel(onProgress);
     return await LM.availability();

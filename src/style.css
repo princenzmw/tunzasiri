@@ -32,7 +32,7 @@ body {
   margin: 0; font-family: var(--font); font-size: 16px; line-height: 1.55; color: var(--ink); background: var(--bg);
   background-image: radial-gradient(1200px 600px at 85% -10%, color-mix(in oklab, var(--brand) 9%, transparent), transparent 60%),
     radial-gradient(900px 500px at -10% 10%, color-mix(in oklab, var(--gold) 8%, transparent), transparent 60%);
-  background-attachment: fixed; font-feature-settings: 'cv11', 'ss01'; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+  font-feature-settings: 'cv11', 'ss01'; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
 }
 h1, h2, h3 { margin: 0; line-height: 1.15; letter-spacing: -0.01em; }
 p { margin: 0; }
@@ -573,3 +573,23 @@ body.has-sticky .foot { padding-bottom: 96px; }
 }
 @media (prefers-reduced-motion: reduce) { .how-chev { transition: none; } .mini-proof[aria-busy="true"] { animation: none; } }
 @media print { .hero-proof, .how, .sticky-cta, .ai-note { display: none !important; } }
+
+/* ---------- motion, in the spirit of Magic UI (border beam, number ticker, blur fade). CSS only, no dependency. ---------- */
+@property --beam { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+.mini-proof::after { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; pointer-events: none;
+  background: conic-gradient(from var(--beam), transparent 0 72%, color-mix(in oklab, var(--brand) 85%, transparent) 84%, var(--gold) 92%, transparent 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; animation: beam 7s linear infinite; }
+.mini-proof[aria-busy="true"]::after { display: none; }
+@keyframes beam { to { --beam: 360deg; } }
+.blur-in { animation: blurIn .7s cubic-bezier(.2,.7,.2,1) both; }
+@keyframes blurIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.hero-copy > * { animation: blurIn .7s cubic-bezier(.2,.7,.2,1) both; }
+.hero-copy > :nth-child(2) { animation-delay: .06s; } .hero-copy > :nth-child(3) { animation-delay: .12s; }
+.hero-copy > :nth-child(4) { animation-delay: .18s; } .hero-copy > :nth-child(5) { animation-delay: .24s; }
+.mp-facts li { animation: blurIn .6s cubic-bezier(.2,.7,.2,1) both; }
+.mp-facts li:nth-child(2) { animation-delay: .08s; } .mp-facts li:nth-child(3) { animation-delay: .16s; } .mp-facts li:nth-child(4) { animation-delay: .24s; }
+.num-tick { font-variant-numeric: tabular-nums; }
+/* shadcn-style details: hairline borders, muted surfaces, a two-ring focus */
+.btn:focus-visible, .chip:focus-visible, .seg-btn:focus-visible, .ai-btn:focus-visible, .how > summary:focus-visible { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px color-mix(in oklab, var(--brand) 70%, transparent) !important; }
+input:focus-visible, select:focus-visible, textarea:focus-visible { box-shadow: 0 0 0 3px color-mix(in oklab, var(--brand) 22%, transparent) !important; border-color: var(--brand) !important; }
+@media (prefers-reduced-motion: reduce) { .mini-proof::after { animation: none; } .hero-copy > *, .mp-facts li, .blur-in { animation: none; } }

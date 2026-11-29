@@ -1,8 +1,5 @@
-import { initializeApp, type FirebaseApp } from 'firebase/app';
-import { initializeAppCheck, getToken, ReCaptchaEnterpriseProvider, ReCaptchaV3Provider, type AppCheck } from 'firebase/app-check';
-import { getRemoteConfig, fetchAndActivate, getValue } from 'firebase/remote-config';
-import { getAuth, signInAnonymously } from 'firebase/auth';
-import { getFirestore, doc, setDoc, getDoc, serverTimestamp } from 'firebase/firestore';
+import type { FirebaseApp } from 'firebase/app';
+import type { AppCheck } from 'firebase/app-check';
 
 import { FIREBASE_CONFIG, APP_CHECK } from '../firebase.config';
 
@@ -23,11 +20,23 @@ const debugToken = env.DEV || env.MODE === 'debugtoken' ? pick(env.VITE_APPCHECK
 export const appCheckOn = () => Boolean(recaptchaKey || recaptchaV3 || debugToken);
 export const configured = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId);
 
+type Sdk = typeof import('./sdk');
+let SDK: Sdk | undefined;
+let sdkP: Promise<Sdk> | undefined;
+/** Loads the Firebase SDK chunk once. Nothing on the first screen waits for it. */
+export function loadSdk(): Promise<Sdk> {
+  return (sdkP ??= import('./sdk').then((m) => (SDK = m)));
+}
+/** The SDK if it has loaded (for synchronous callers that already awaited loadSdk). */
+export const sdk = () => SDK;
+
 let app: FirebaseApp | undefined;
 let appCheck: AppCheck | undefined;
+/** Synchronous: undefined until loadSdk() has resolved. Async callers use firebaseAppAsync(). */
 export function firebaseApp(): FirebaseApp | undefined {
-  if (!configured) return undefined;
+  if (!configured || !SDK) return undefined;
   if (app) return app;
+  const { initializeApp, initializeAppCheck, ReCaptchaEnterpriseProvider, ReCaptchaV3Provider } = SDK;
   app = initializeApp(firebaseConfig);
   // App Check is required by Firebase AI Logic. In local/dev builds a debug token is used.
   if (debugToken) (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN = debugToken;
@@ -38,6 +47,11 @@ export function firebaseApp(): FirebaseApp | undefined {
     });
   }
   return app;
+}
+export async function firebaseAppAsync(): Promise<FirebaseApp | undefined> {
+  if (!configured) return undefined;
+  await loadSdk().catch(() => undefined);
+  return firebaseApp();
 }
 
 let gate: { ok: boolean; at: number } | undefined;
@@ -59,7 +73,10 @@ export function cloudReady(maxWaitMs?: number): Promise<boolean> {
   return Promise.race([full, new Promise<boolean>((res) => setTimeout(() => { gateWhy = 'connecting'; res(false); }, maxWaitMs))]);
 }
 function cloudGate(): Promise<boolean> {
+  if (!configured) return Promise.resolve(true);
+  if (!SDK) return loadSdk().then(() => cloudGate(), () => { gateWhy = 'unreachable'; return false; });
   if (!firebaseApp() || !appCheck) return Promise.resolve(true);
+  const { getToken } = SDK;
   if (gate && (gate.ok || Date.now() - gate.at < 30_000)) return Promise.resolve(gate.ok);
   if (gateP) return gateP;
   const tokenP = getToken(appCheck, false).then((r) => { const bad = !!(r as { error?: unknown }).error; if (bad) gateWhy = 'rejected'; return !bad; }).catch(() => { gateWhy = 'rejected'; return false; });
@@ -93,8 +110,9 @@ export function resolveMode(modeValue: string, modeSource: string, allowValue: b
 }
 
 export async function loadFlags(): Promise<Flags> {
-  const a = firebaseApp();
-  if (!a) return { ...DEFAULTS };
+  const a = await firebaseAppAsync();
+  if (!a || !SDK) return { ...DEFAULTS };
+  const { getRemoteConfig, fetchAndActivate, getValue } = SDK;
   try {
     const rc = getRemoteConfig(a);
     rc.settings.minimumFetchIntervalMillis = 60 * 60 * 1000;
@@ -115,8 +133,9 @@ export async function loadFlags(): Promise<Flags> {
 // so a recipient can confirm a proof ID was really issued (and when). No figures, no transactions, no names.
 export interface Registered { requester: string; claims: number; issued: string }
 async function uid(): Promise<string | undefined> {
-  const a = firebaseApp();
-  if (!a) return undefined;
+  const a = await firebaseAppAsync();
+  if (!a || !SDK) return undefined;
+  const { getAuth, signInAnonymously } = SDK;
   const auth = getAuth(a);
   if (!auth.currentUser) await signInAnonymously(auth);
   return auth.currentUser?.uid;
@@ -132,6 +151,7 @@ async function registerInner(hash: string, r: Registered): Promise<RegisterResul
   const id = await uid().catch(() => undefined);
   if (!id) return { status: 'failed' };
   try {
+    const { setDoc, doc, getFirestore, serverTimestamp } = SDK!;
     await setDoc(doc(getFirestore(firebaseApp()!), 'proofs', hash), { ...r, owner: id, createdAt: serverTimestamp() });
     return { status: 'created', issued: r.issued };
   } catch (e) {
@@ -147,8 +167,9 @@ export async function lookupProof(hash: string): Promise<(Registered & { created
   return timeout(lookupInner(hash), LOOKUP_TIMEOUT_MS).catch(() => undefined);
 }
 async function lookupInner(hash: string): Promise<(Registered & { createdAt?: { toDate(): Date } }) | null | undefined> {
-  const a = firebaseApp();
-  if (!a) return undefined;
+  const a = await firebaseAppAsync();
+  if (!a || !SDK) return undefined;
+  const { getDoc, doc, getFirestore } = SDK;
   const snap = await getDoc(doc(getFirestore(a), 'proofs', hash)).catch((e) => { console.warn('[TunzaSiri registry lookup]', e?.code ?? e); return undefined; });
   if (!snap) return undefined;
   return snap.exists() ? (snap.data() as any) : null;

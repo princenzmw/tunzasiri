@@ -11,12 +11,12 @@ import {
   checkSentence, markUnconfirmed, checkCoverNote, identifiers, balanceChain, breakKind, commit, proofHash, shortHash,
   verifyExport, sniffProofFile, verifyProof, decodeCompact, proofLink, type Checked, type Proof, type VerifyResult,
 } from './lib/verify';
-import { configured, loadFlags, cloudReady, registerProof, lookupProof, DEFAULTS, type Flags } from './lib/firebase';
+import { configured, loadFlags, loadSdk, cloudReady, registerProof, lookupProof, DEFAULTS, type Flags } from './lib/firebase';
 import {
   initModels, setSimulateNoNano, onDeviceStatus, downloadNano, pickClaims, pickPayload, scrubRequest, payloadHasNoFigures,
   coverNote, coverTemplate, coverClaims, coreFacts, withCore, coverPayload, coverUsesAI, lastAIError, lastAttemptMs, diag, onDiag, currentRoute, warmNano, onWarmChange, nanoWarmState, firstBudget, type Source, type Mode, type Lang, type CoverInput, type PickInput,
 } from './lib/ai';
-import { InferenceMode } from 'firebase/ai';
+import { InferenceMode } from './lib/modes';
 import { icon } from './ui/icons';
 import { qrSvg } from './ui/qr';
 
@@ -568,6 +568,7 @@ async function build(quiet = false) {
   reasons = new Map(); withheld = []; pickNote = ''; coreNote = '';
   let picked: ClaimId[] | undefined;
 
+  if (mode !== 'rules' && configured) await loadSdk().catch(() => undefined);
   const r = mode === 'rules' ? undefined : route();
   if (r !== undefined && configured) {
     const input: PickInput = { requester: preset().label, request: req, facts: aiFacts, typical: aiTypical, sendRequest: requester === 'custom' };
@@ -1089,6 +1090,7 @@ async function cover() {
   out.classList.add('streaming');
   let src: Source = 'rules';
   let how = '';
+  if (mode !== 'rules' && configured) await loadSdk().catch(() => undefined);
   const r = mode === 'rules' ? undefined : route();
   if (!coverUsesAI(i.lang)) {
     // Kiswahili: hand-written, vetted wording. On-device and cloud models write Kiswahili too unreliably for a message
@@ -1345,8 +1347,26 @@ async function heroPreview() {
       ${rest > 0 ? `<p class="mp-more">and ${rest} more verified fact${rest > 1 ? 's' : ''}</p>` : ''}
       <footer class="mp-foot"><div><small>Proof ID</small><b class="mono">${shortHash(h)}</b></div>
         <a class="btn" href="${esc(url)}" target="_blank" rel="noopener">${icon('eye')}<span>See what they see</span></a></footer>`;
+    tickNumbers(box);
   } catch { box.closest('figure')!.hidden = true; }
   box.removeAttribute('aria-busy');
+}
+
+/** Count figures up to their real value once (a number ticker). The final text is always the exact figure. */
+function tickNumbers(root: HTMLElement) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  root.querySelectorAll<HTMLElement>('.mp-facts span').forEach((el) => {
+    el.innerHTML = el.innerHTML.replace(/(KES )(\d{1,3}(?:,\d{3})+)|(\d+)(%)/g, (m, k, a, p, pc) => `<span class="num-tick" data-to="${(a ?? p).replace(/,/g, '')}" data-pre="${k ?? ''}" data-suf="${pc ?? ''}" data-sep="${a ? 1 : 0}">${m}</span>`);
+  });
+  const nums = [...root.querySelectorAll<HTMLElement>('.num-tick')];
+  const t0 = performance.now(), dur = 1100;
+  const fmt = (el: HTMLElement, v: number) => `${el.dataset.pre}${el.dataset.sep === '1' ? v.toLocaleString('en-US') : v}${el.dataset.suf}`;
+  const step = (now: number) => {
+    const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+    nums.forEach((el) => { const to = Number(el.dataset.to); el.textContent = fmt(el, k < 1 ? Math.round(to * e / (to >= 1000 ? 100 : 1)) * (to >= 1000 ? 100 : 1) : to); });
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 
 function radioKeys(e: KeyboardEvent, sel: string, act: (b: HTMLElement) => void) {
@@ -1380,7 +1400,8 @@ async function openShared() {
 (async () => {
   shell();
   wire();
-  void heroPreview();
+  // The example proof is built after the first paint; its space is reserved, so nothing shifts.
+  ('requestIdleCallback' in window ? (window as any).requestIdleCallback : (f: () => void) => setTimeout(f, 50))(() => void heroPreview(), { timeout: 800 });
   setRequester('landlord');
   resetCover();
   const recipientView = route0();
@@ -1390,11 +1411,18 @@ async function openShared() {
   if (q0.get('mode') && ['auto', 'device', 'rules'].includes(q0.get('mode')!)) mode = q0.get('mode') as Mode;
   const explicit = !!store.get('mode') || !!q0.get('mode');
   // Offline Rules never touches Firebase at all (0 outbound requests). Otherwise load Remote Config in the background.
-  const flagsDone = explicit && mode !== 'auto' ? Promise.resolve(flags) : ensureFlags();
+  // The Firebase SDK loads after the first screen has painted, so it never delays it.
+  // Wait for the first sign of use (a tap, a key, a scroll): visitors who only look never download it.
+  const idle = () => new Promise<void>((r) => {
+    const evs = ['pointerdown', 'keydown', 'touchstart', 'wheel', 'scroll'];
+    const go = () => { evs.forEach((e) => removeEventListener(e, go, true)); r(); };
+    evs.forEach((e) => addEventListener(e, go, { capture: true, passive: true, once: true }));
+  });
+  const flagsDone = explicit && mode !== 'auto' ? Promise.resolve(flags) : idle().then(ensureFlags);
   nano = simulatedNoNano ? 'unavailable' : await onDeviceStatus();
   setStatus();
   // Learn in the background whether the cloud is reachable, so Build never waits on a blocked network.
-  if (cloudAI() && !nanoReady()) void cloudReady();
+  if (cloudAI() && !nanoReady()) void idle().then(() => cloudReady());
   // Chrome already has Nano: load it into memory in the background so the first real request is fast (no download, no network).
   onWarmChange(() => renderNano());
   if (q0.has('diag')) startDiag();
