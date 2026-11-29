@@ -430,14 +430,16 @@ export function computeAll(ids: ClaimId[], ctx: Ctx): ClaimValue[] {
 
 /** What stays private: counted (never named) so the user sees what minimisation saved them. */
 export function keptPrivate(txns: Txn[]) {
-  const c = (re: RegExp) => txns.filter((t) => t.direction === 'out' && (re.test(t.party) || re.test(t.account ?? ''))).length;
+  const sp = (s: string) => txns.filter((t) => t.direction === 'out' && t.spend === s).length;
+  const cat = (...cs: Category[]) => txns.filter((t) => cs.includes(catOf(t))).length;
   return {
     counterparties: new Set(txns.map((t) => t.party).filter(Boolean)).size,
-    personalTransfers: txns.filter((t) => t.kind === 'sent').length + txns.filter((t) => t.kind === 'received' && /\s\d|\*/.test(t.raw) && !/ltd|limited|company|plc/i.test(t.party)).length,
-    health: c(/clinic|hospital|pharm|chemist|medical|dental/i),
-    religion: c(/church|mosque|tithe|offering|parish|temple/i),
-    betting: c(/sportpesa|betika|odibets|mozzart|betway|1xbet|shabiki|bet\b/i),
-    loans: c(LOAN),
+    personalTransfers: txns.filter((t) => (t.direction === 'out' && (t.spend === 'send_money' || t.spend === 'pochi')) || (t.direction === 'in' && catOf(t) === 'person_in')).length,
+    health: sp('health'),
+    religion: sp('religion'),
+    betting: sp('betting') + cat('betting_in'),
+    loans: cat('loan_in', 'loan_repay'),
+    savings: cat('savings_in', 'savings_out'),
     transactions: txns.length,
   };
 }

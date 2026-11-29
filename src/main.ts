@@ -4,7 +4,7 @@ import '@fontsource-variable/fraunces/opsz-italic.css';
 import './style.css';
 import { parseAny, lastParse, statementPeriod, type Txn } from './lib/parse';
 import { SAMPLE, SAMPLE_STATEMENT } from './lib/sample';
-import { PRESETS, CLAIMS, computeAll, keptPrivate, rulesPick, months, typicalFor, recurringRecipients, fullMonths, kes, USER_CONFIRMED, INCOME_LABELS, type ClaimId, type RequesterId, type ClaimValue, type RentMode, type IncomeLabel, type Ctx } from './lib/proof';
+import { PRESETS, CLAIMS, computeAll, incomeBreakdown, catOf, keptPrivate, rulesPick, months, typicalFor, recurringRecipients, fullMonths, kes, USER_CONFIRMED, INCOME_LABELS, type ClaimId, type RequesterId, type ClaimValue, type RentMode, type IncomeLabel, type Ctx } from './lib/proof';
 import {
   checkSentence, markUnconfirmed, checkCoverNote, identifiers, balanceChain, breakKind, commit, proofHash, shortHash,
   verifyExport, sniffProofFile, verifyProof, decodeCompact, proofLink, type Checked, type Proof, type VerifyResult,
@@ -142,6 +142,7 @@ function shell() {
         <label class="field" id="rentF"><span>Proposed monthly rent</span><div class="affix"><i>KES</i><input type="number" inputmode="numeric" min="0" step="500" id="rent" placeholder="18,000" /></div></label>
         <label class="field" id="loanF"><span>Loan amount</span><div class="affix"><i>KES</i><input type="number" inputmode="numeric" min="0" step="500" id="loan" placeholder="50,000" /></div></label>
         <label class="field" id="incF"><span>Main income <em>optional · shown as declared</em></span><select id="incomeLabel"><option value="">Not stated</option>${(Object.keys(INCOME_LABELS) as IncomeLabel[]).map((k) => `<option value="${k}">${INCOME_LABELS[k].en}</option>`).join('')}</select></label>
+        <label class="field" id="decF"><span>My monthly income <em>optional · declared</em></span><div class="affix"><i>KES</i><input type="number" inputmode="numeric" min="0" step="500" id="incomeDeclared" placeholder="35,000" /></div></label>
         <label class="field grow"><span>What exactly did they ask for? <em>optional</em></span><input type="text" id="req" maxlength="300" autocomplete="off" placeholder="e.g. 6 months of statements to confirm you can pay rent" /></label>
       </div>
       <fieldset class="rent-how" id="rentHow">
@@ -410,6 +411,7 @@ function setRequester(id: RequesterId) {
   $('#loanF').hidden = id !== 'lender';
   $('#rentHow').hidden = id !== 'landlord';
   $('#incF').hidden = id === 'custom';
+  $('#decF').hidden = id === 'custom';
 }
 
 /** Mask a counterparty for the on-screen picker: first word and initials ("SAMUEL N."). Shown only on this device. */
@@ -439,17 +441,22 @@ function renderRentPick() {
   box.querySelectorAll<HTMLInputElement>('input[type=checkbox]').forEach((cb) => (cb.onchange = () => { if (cb.checked) rentParties.add(cb.value); else rentParties.delete(cb.value); rebuildIfShown(); }));
 }
 
-/** Cash deposits and transfers from banks are not counted as income unless the user says so. */
+/** Regular income is counted by default; one-off payments, money from people, deposits and bank transfers only if the user says so. */
 function renderIncOpts(t: Txn[]) {
-  const dep = t.filter((x) => x.kind === 'deposit').length, bank = t.filter((x) => x.kind === 'bank_in').length;
-  const ppl = t.filter((x) => x.kind === 'received' && x.direction === 'in' && !x.tag).length;
+  const self = t.filter((x) => x.direction === 'in' && catOf(x) === 'self_in');
+  const dep = self.filter((x) => x.kind === 'deposit').length, bank = self.length - dep;
+  const fm = fullMonths(t), inc = incomeBreakdown(t, fm.full, fm.all, { txns: t });
+  const sum = (a: number[]) => Math.round(a.reduce((x, y) => x + y, 0) / 100) * 100;
+  const one = sum(inc.oneOff), ppl = sum(inc.people);
   const box = $('#incOpts');
-  const was = { d: !!document.querySelector<HTMLInputElement>('#countDep')?.checked, b: !!document.querySelector<HTMLInputElement>('#countBank')?.checked, p: !!document.querySelector<HTMLInputElement>('#countPeople')?.checked };
-  box.hidden = !dep && !bank && !ppl;
-  box.innerHTML = `${ppl ? `<label class="pick sm"><input type="checkbox" id="countPeople" ${was.p ? 'checked' : ''} /><span class="box" aria-hidden="true"></span><span>Count money received from people (${ppl} transfer${ppl > 1 ? 's' : ''}), net of what I sent to people</span></label><small class="fine">Off by default: money from friends and family often passes straight through.</small>` : ''}
+  const was = { d: !!document.querySelector<HTMLInputElement>('#countDep')?.checked, b: !!document.querySelector<HTMLInputElement>('#countBank')?.checked, p: !!document.querySelector<HTMLInputElement>('#countPeople')?.checked, o: !!document.querySelector<HTMLInputElement>('#countOneOff')?.checked };
+  box.hidden = !t.length;
+  box.innerHTML = `<p class="fine inc-rule">${icon('info')} Regular income counts only payers who paid you in at least 6 of every 10 full months, with steady amounts. One-off payments and money from people are shown apart and count only if you tick them below.</p>
+    ${one ? `<label class="pick sm"><input type="checkbox" id="countOneOff" ${was.o ? 'checked' : ''} /><span class="box" aria-hidden="true"></span><span>Also count one-off business payments (${kes(one)} in total)</span></label>` : ''}
+    ${ppl ? `<label class="pick sm"><input type="checkbox" id="countPeople" ${was.p ? 'checked' : ''} /><span class="box" aria-hidden="true"></span><span>Also count money from people (${kes(ppl)} in total, net of what I sent to people)</span></label><small class="fine">Off by default: money from friends and family often passes straight through, for example to buy something for them.</small>` : ''}
     ${dep ? `<label class="pick sm"><input type="checkbox" id="countDep" ${was.d ? 'checked' : ''} /><span class="box" aria-hidden="true"></span><span>Count my ${dep} cash deposit${dep > 1 ? 's' : ''} at agents as income</span></label>` : ''}
     ${bank ? `<label class="pick sm"><input type="checkbox" id="countBank" ${was.b ? 'checked' : ''} /><span class="box" aria-hidden="true"></span><span>Count ${bank} transfer${bank > 1 ? 's' : ''} from banks as income</span></label>` : ''}
-    <small class="fine">${dep || bank ? 'Deposits and bank transfers are off by default: they are often your own money moving. ' : ''}Fuliza, M-Shwari and reversals never count as income.</small>`;
+    <small class="fine">${dep || bank ? 'Deposits and bank transfers are off by default: they are often your own money moving. ' : ''}Loans (Fuliza, M-Shwari, KCB M-Pesa, Hustler Fund), savings withdrawals, betting winnings and reversals never count as income.</small>`;
   box.querySelectorAll<HTMLInputElement>('input').forEach((cb) => (cb.onchange = rebuildIfShown));
 }
 
@@ -514,6 +521,8 @@ async function build(quiet = false) {
     incomeLabel: requester === 'custom' ? undefined : ($<HTMLSelectElement>('#incomeLabel').value as IncomeLabel) || undefined,
     countDeposits: !!document.querySelector<HTMLInputElement>('#countDep')?.checked, countBank: !!document.querySelector<HTMLInputElement>('#countBank')?.checked,
     countPeople: !!document.querySelector<HTMLInputElement>('#countPeople')?.checked,
+    countOneOff: !!document.querySelector<HTMLInputElement>('#countOneOff')?.checked,
+    declaredIncome: requester === 'custom' ? undefined : num('#incomeDeclared') || undefined,
   };
   const req = $<HTMLInputElement>('#req').value.trim();
   all = computeAll(CLAIMS.map((c) => c.id), ctx);
@@ -645,6 +654,8 @@ function renderProof() {
       const why = d.needs === 'rentKES' ? 'Enter the proposed rent in step 1 to add this'
         : d.id === 'rent_paid' ? (requester === 'landlord' ? 'Choose "From my M-Pesa" in step 1 and tick who you pay' : 'Only for a landlord, after you tick who you pay')
         : d.id === 'rent_declared' ? (requester === 'landlord' ? 'Choose "Paid for me" in step 1 to add this' : 'Only for a landlord')
+        : d.id === 'income_declared' ? (requester === 'custom' ? 'Not used for this requester' : 'Enter your monthly income in step 1 to add this')
+        : d.id === 'other_income' ? 'No one-off payments or money from people in this statement'
         : d.id === 'income_source' ? (requester === 'custom' ? 'Not used for this requester' : 'Choose your main income in step 1 to add this')
         : 'Not found in this statement';
       return `<li class="fact off disabled"><label><input type="checkbox" disabled /><span class="box" aria-hidden="true"></span><span class="fact-txt"><small>${esc(d.label)}</small><span class="muted">${why}</span></span></label></li>`;
@@ -975,7 +986,7 @@ function renderKept() {
   $('#kept').innerHTML = ([
     [hiddenFacts, 'computed facts not shared'],
     [k.counterparties, 'people & businesses'], [k.personalTransfers, 'personal transfers'], [k.health, 'health payments'],
-    [k.religion, 'faith payments'], [k.betting, 'betting payments'], [k.transactions, 'transactions'],
+    [k.religion, 'faith payments'], [k.betting, 'betting payments'], [k.loans, 'loan moves'], [k.savings, 'savings moves'], [k.transactions, 'transactions'],
   ] as [number, string][]).map(([n, l]) => `<div class="kpi"><b>${n}</b><span>${l}</span></div>`).join('');
 }
 
@@ -1167,6 +1178,7 @@ function wire() {
   drop.addEventListener('drop', (e) => { e.preventDefault(); const f = (e as DragEvent).dataTransfer?.files?.[0]; if (f) void readPdf(f); });
   $$<HTMLInputElement>('input[name=rentMode]').forEach((r) => (r.onchange = () => { rentMode = r.value as RentMode; renderRentPick(); rebuildIfShown(); }));
   $<HTMLSelectElement>('#incomeLabel').onchange = rebuildIfShown;
+  $<HTMLInputElement>('#incomeDeclared').onchange = rebuildIfShown;
   $('#build').onclick = (e) => busy(e.currentTarget as HTMLButtonElement, () => build());
   $('#cover').onclick = (e) => busy(e.currentTarget as HTMLButtonElement, cover, 'Drafting…');
   $('#copyLink').onclick = () => copy(link(), 'Link copied. Paste it anywhere.');
