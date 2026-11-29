@@ -53,3 +53,22 @@ describe('verification log cells', () => {
     expect(logCells(v({ id: 'income_declared', value: 35000, declared: true, rows: ['A'] })).computed).toBe('KES 35,000 (declared)');
   });
 });
+
+import { groupReasons, sameReason } from '../src/lib/labels';
+describe('AI reasons', () => {
+  it('says a repeated reason once and keeps distinct ones per fact', () => {
+    const r = new Map([['a', 'Required for all landlord decisions.'], ['b', 'required for all landlord decisions'], ['c', 'Required for all landlord decisions!'], ['d', 'shows the rent cushion']]);
+    const g = groupReasons(r, ['a', 'b', 'c', 'd']);
+    expect(g.shared).toBe('Required for all landlord decisions.');
+    expect([...g.per]).toEqual([['d', 'shows the rent cushion']]);
+  });
+  it('near-identical counts, different does not', () => {
+    expect(sameReason('Required typical fact for lender', 'Required typical fact for the lender')).toBe(true);
+    expect(sameReason('shows steady pay', 'rent versus income')).toBe(false);
+  });
+  it('all distinct: no shared line; only shown facts count', () => {
+    const r = new Map([['a', 'covers the dates'], ['b', 'shows steady pay'], ['c', 'shows steady pay']]);
+    expect(groupReasons(r, ['a', 'b'])).toEqual({ shared: undefined, per: new Map([['a', 'covers the dates'], ['b', 'shows steady pay']]) });
+    expect(groupReasons(new Map(), ['a']).shared).toBeUndefined();
+  });
+});

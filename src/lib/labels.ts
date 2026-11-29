@@ -57,3 +57,29 @@ export function humanize(text: string): string {
     return LABEL.get(k as ClaimId)?.toLowerCase() ?? words(k);
   });
 }
+
+const reasonKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+/** Near-identical: the same words after case and punctuation, or at least 80% shared words. */
+export function sameReason(a: string, b: string): boolean {
+  const x = new Set(reasonKey(a)), y = new Set(reasonKey(b));
+  if (!x.size || !y.size) return false;
+  let both = 0;
+  for (const w of x) if (y.has(w)) both++;
+  return both / (x.size + y.size - both) >= 0.8;
+}
+
+/**
+ * AI reasons for the facts on the card. When the AI gives (nearly) the same reason for several facts, say it once
+ * ("Why these: …") and leave it off those facts; distinct reasons stay with their own fact.
+ */
+export function groupReasons<K extends string>(reasons: Map<K, string>, shown: K[]): { shared?: string; per: Map<K, string> } {
+  const items = shown.map((id) => [id, (reasons.get(id) ?? '').trim()] as const).filter(([, r]) => r);
+  let best: { text: string; ids: K[] } | undefined;
+  for (const [, r] of items) {
+    const ids = items.filter(([, o]) => sameReason(r, o)).map(([id]) => id);
+    if (ids.length >= 2 && (!best || ids.length > best.ids.length)) best = { text: r, ids };
+  }
+  const per = new Map<K, string>();
+  for (const [id, r] of items) if (!best?.ids.includes(id)) per.set(id, r);
+  return { shared: best?.text, per };
+}

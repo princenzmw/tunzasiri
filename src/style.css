@@ -262,6 +262,8 @@ textarea.short { min-height: 90px; }
 .fact-txt .val { font-size: .98rem; color: var(--ink); font-variant-numeric: tabular-nums; }
 .fact-txt .why { font-size: .8rem; color: var(--cloud); display: flex; gap: 6px; align-items: center; }
 .fact-txt .why .ic { width: 14px; height: 14px; }
+.why-all { font-size: .82rem; color: var(--cloud); display: flex; gap: 6px; align-items: flex-start; margin: 4px 0 10px; }
+.why-all .ic { width: 14px; height: 14px; flex: none; margin-top: 3px; }
 .fact-txt .muted { color: var(--muted); font-size: .88rem; }
 .fact.off .val { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in oklab, var(--muted) 50%, transparent); }
 .fact.off { opacity: .78; }

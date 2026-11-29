@@ -1,4 +1,4 @@
-import { humanize, logCells, withheldLabels } from './lib/labels';
+import { groupReasons, humanize, logCells, withheldLabels } from './lib/labels';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/fraunces/opsz.css';
 import '@fontsource-variable/fraunces/opsz-italic.css';
@@ -666,23 +666,24 @@ function renderProof() {
   const extra = [...selected].filter((id) => !ALWAYS.has(id) && !aiPicked.has(id) && !typicalNow.includes(id));
   $('#draftState').innerHTML = sealed ? `${icon('lock')} Sealed` : 'Draft · choose what to share';
   $('#draftState').className = `state ${sealed ? 'ok' : ''}`;
+  const why = groupReasons(reasons, CLAIMS.filter((d) => selected.has(d.id)).map((d) => d.id));
   const row = (d: (typeof CLAIMS)[number]) => {
     const v = all.find((c) => c.id === d.id);
     const on = selected.has(d.id);
     const c = checked.find((x) => x.claim.id === d.id);
     if (!v) {
-      const why = d.needs === 'rentKES' ? 'Enter the proposed rent in step 1 to add this'
+      const hint = d.needs === 'rentKES' ? 'Enter the proposed rent in step 1 to add this'
         : d.id === 'rent_paid' ? (requester === 'landlord' ? 'Choose "From my M-Pesa" in step 1 and tick who you pay' : 'Only for a landlord, after you tick who you pay')
         : d.id === 'rent_declared' ? (requester === 'landlord' ? 'Choose "Paid for me" in step 1 to add this' : 'Only for a landlord')
         : d.id === 'income_declared' ? (requester === 'custom' ? 'Not used for this requester' : 'Enter your monthly income in step 1 to add this')
         : d.id === 'other_income' ? 'No one-off payments or money from people in this statement'
         : d.id === 'income_source' ? (requester === 'custom' ? 'Not used for this requester' : 'Choose your main income in step 1 to add this')
         : 'Not found in this statement';
-      return `<li class="fact off disabled"><label><input type="checkbox" disabled /><span class="box" aria-hidden="true"></span><span class="fact-txt"><small>${esc(d.label)}</small><span class="muted">${why}</span></span></label></li>`;
+      return `<li class="fact off disabled"><label><input type="checkbox" disabled /><span class="box" aria-hidden="true"></span><span class="fact-txt"><small>${esc(d.label)}</small><span class="muted">${hint}</span></span></label></li>`;
     }
     const badge = d.id === 'account_holder' ? (/as printed/.test(v.display) ? HOLDER_BADGE : undefined) : c ? BADGE[c.badge] : undefined;
     const locked = ALWAYS.has(d.id);
-    const reason = reasons.get(d.id);
+    const reason = why.per.get(d.id);
     return `<li class="fact ${on ? 'on' : 'off'}"><label>
       ${sealed ? '' : `<input type="checkbox" data-claim="${d.id}" ${on ? 'checked' : ''} ${locked ? 'disabled' : ''} aria-describedby="fx-${d.id}" />`}
       ${sealed ? `<span class="tick" aria-hidden="true">${icon('check')}</span>` : '<span class="box" aria-hidden="true"></span>'}
@@ -703,6 +704,7 @@ function renderProof() {
         <div><b>${bk === 'unread' ? 'Financial summary · partly read' : warned ? 'Financial summary · integrity warning' : 'Verified financial summary'}</b><small>For ${esc(proof.requester.label)} · issued ${proof.issued}</small></div></div>
       <span class="stamp ${warned ? 'bad' : sealed ? 'ok' : ''}">${bk === 'unread' ? 'Partly read' : warned ? 'Warning' : sealed ? 'Sealed' : 'Draft'}</span>
     </header>
+    ${why.shared && !sealed ? `<p class="why why-all">${icon('wand')} <span><b>Why these:</b> ${esc(why.shared)}</span></p>` : ''}
     <ul class="facts">${rows}</ul>
     ${extra.length && !sealed ? `<p class="callout warn" role="status">${icon('alert')} <span><b>This includes more than a ${esc(preset().label.toLowerCase())} usually needs</b> (${extra.length} extra fact${extra.length > 1 ? 's' : ''}). Share only what they asked for.</span></p>` : ''}
     <p class="withheld"><b>Deliberately not shared:</b> ${withheldLabels(withheld, selected, all.map((c) => c.id)).map(esc).join(' · ')}</p>
