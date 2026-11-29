@@ -607,7 +607,16 @@ const STOP = new Set(('the a an and or but to of in on for with at by from as is
   'so if not no can will would could should may might do does did have has had than then there here also very more most about into over under up out ' +
   'which who whom what when where how all any each some such only just thank thanks please kindly hope').split(' '));
 const POLITE = /\b(thank|thanks|please|kindly|appreciate|happy|glad|pleased|hope|grateful)\b/i;
-const BOILERPLATE = /(as an ai|language model|here is|here's|here are|sure[,!]|certainly[,!]|of course[,!]|\*\*|^#|```)/i;
+// Chat boilerplate aimed at the model's user ("Here is a polite note", "Sure, here is"), not the tenant's own words
+// ("Here are the key facts you asked for:", "here is my summary" stay allowed).
+const BOILERPLATE = new RegExp([
+  String.raw`as an ai`, String.raw`language model`,
+  String.raw`\b(sure|certainly|of course|absolutely|okay|ok)\b[,!.]?\s*(here|i can|i'd|i would|below)`,
+  String.raw`^(sure|certainly|of course|absolutely)[,!.]`,
+  String.raw`\bhere(?: is|'s|\u2019s| are)\s+(?:a|an|the|your|some|one|two|my suggested)?\s*(?:(?:short|brief|polite|professional|friendly|formal|concise|sample|possible|suggested|draft|revised|simple|quick)\s+)*(?:cover\s+)?(?:note|message|letter|draft|email|e-mail|version|response|reply|template|example|options?)\b`,
+  String.raw`\bhere(?: is|'s|\u2019s) (?:what|how) you (?:could|can|might)`,
+  String.raw`\*\*`, String.raw`^#`, '```',
+].join('|'), 'im');
 
 /**
  * Wording gate for AI-written English notes. Returns the reason the text is not good enough, or undefined if it passes.

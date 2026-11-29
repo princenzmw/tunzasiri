@@ -254,7 +254,8 @@ describe('wording gate for AI-written English notes', () => {
   });
   it('rejects garbled, foreign, repetitive, boilerplate or off-tone text', () => {
     expect(coverWordingProblem('Mtu mwanangu, huu ni kifupi cha wafanyakazi, na ninaamini unatosha kwa mtazamo wako. Asante sana kwa upendaji wako ' + BULLETS_TOKEN + ' ' + PROOF_TOKEN)).toBeTruthy();
-    expect(coverWordingProblem(good)).toBe('chat boilerplate'); // "Here is" lead-in from a chatty model
+    expect(coverWordingProblem('Here is a polite note you can send:\n' + good)).toBe('chat boilerplate'); // chatty model lead-in
+    expect(coverWordingProblem(good)).toBeUndefined(); // "Here is what it shows:" is the tenant's own phrasing
     expect(coverWordingProblem('Hello hello hello I thank you thank you for the the summary of my statement please check it kindly today ' + BULLETS_TOKEN)).toBeTruthy();
     expect(coverWordingProblem('Short. ' + BULLETS_TOKEN)).toBe('length');
     expect(coverWordingProblem('Thank you. I am sharing a summary of my statement with you because it is enough to decide. \u{1F600} I hope it helps and I am happy to answer questions, thanks. ' + BULLETS_TOKEN)).toBe('unexpected characters');
@@ -494,5 +495,17 @@ describe('AI pick refines the preset, never thins it', () => {
   });
   it('the pick prompt tells the model to keep every Typical fact', () => {
     expect(pickPrompt(pickPayload({ request: 'rent', requester: 'landlord', typical: landlord.claims, facts: [] } as any))).toMatch(/ALWAYS include every Typical fact/);
+  });
+});
+
+describe('chat-boilerplate check: model openers rejected, tenant phrasing allowed', () => {
+  const wrap = (mid: string) => `Hello,\n\nI am applying for your rental. ${mid}\n${BULLETS_TOKEN}\nThe summary covers ${PERIOD_TOKEN} and you can check it with my Proof ID ${PROOF_TOKEN}.\n\nThank you for considering my rental application.`;
+  it('rejects openers aimed at the model user', () => {
+    for (const t of ['Here is a polite note:\n\nHello,\n\nI am sharing a summary.', "Here's a cover note you can send:\nHello,", 'Sure, here is the note:\nHello,', 'Certainly! Here is a short message for your landlord.', 'Here is a draft email:'])
+      expect(coverWordingProblem(wrap(t)), t).toBe('chat boilerplate');
+  });
+  it('allows natural tenant phrasing', () => {
+    for (const t of ['Here are the key facts you asked for:', 'Rather than my full statement, here is my summary:', "Here's what my verified summary shows:", 'Here are the facts needed for your decision:'])
+      expect(coverWordingProblem(wrap(t)), t).not.toBe('chat boilerplate');
   });
 });

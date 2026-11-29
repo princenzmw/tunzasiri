@@ -61,7 +61,7 @@ The user picks **Auto Hybrid** (default), **On-Device Only** or **Offline Rules*
 ```bash
 npm install
 npm run dev     # Chrome with Gemini Nano enabled for the on-device path
-npm test        # 106 Vitest tests: parsers, ordering, claims, zero-figure payloads, placeholders, routing, codec, tamper
+npm test        # 108 Vitest tests: parsers, ordering, claims, zero-figure payloads, placeholders, routing, codec, tamper
 npm run build   # type check + production bundle + service worker
 ```
 Demo URL parameters (synthetic data): `/?demo`, `/?demo=lender&statement`, `/?demo=employer`, `/?demo&tamper`, `/?demo&seal`, `/?demo&note`, `/?nonano` (behave as a device without Nano), `/?mode=rules|device|auto`.
