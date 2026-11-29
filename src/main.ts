@@ -2,11 +2,11 @@ import '@fontsource-variable/inter';
 import '@fontsource-variable/fraunces/opsz.css';
 import '@fontsource-variable/fraunces/opsz-italic.css';
 import './style.css';
-import { parseAny, type Txn } from './lib/parse';
+import { parseAny, lastParse, statementPeriod, type Txn } from './lib/parse';
 import { SAMPLE, SAMPLE_STATEMENT } from './lib/sample';
-import { PRESETS, CLAIMS, computeAll, keptPrivate, rulesPick, months, type ClaimId, type RequesterId, type ClaimValue } from './lib/proof';
+import { PRESETS, CLAIMS, computeAll, keptPrivate, rulesPick, months, typicalFor, recurringRecipients, fullMonths, kes, USER_CONFIRMED, INCOME_LABELS, type ClaimId, type RequesterId, type ClaimValue, type RentMode, type IncomeLabel, type Ctx } from './lib/proof';
 import {
-  checkSentence, markUnconfirmed, checkCoverNote, identifiers, balanceChain, commit, proofHash, shortHash,
+  checkSentence, markUnconfirmed, checkCoverNote, identifiers, balanceChain, breakKind, commit, proofHash, shortHash,
   verifyExport, sniffProofFile, verifyProof, decodeCompact, proofLink, type Checked, type Proof, type VerifyResult,
 } from './lib/verify';
 import { configured, loadFlags, cloudReady, registerProof, lookupProof, DEFAULTS, type Flags } from './lib/firebase';
@@ -56,6 +56,15 @@ let hash = '';
 let sealed = false;
 let buildSeq = 0;
 let cloudRequestOk = false;
+/** Rent and income are user-confirmed, never guessed: how rent is paid, the recipients ticked, the declared income source. */
+let rentMode: RentMode | undefined;
+let rentParties = new Set<string>();
+/** The facts this requester typically needs for this user's situation (see typicalFor). */
+let typicalNow: ClaimId[] = [];
+/** One AI pick per (requester, request, facts): changing rent or income choices rebuilds without a second AI call. */
+let pickCache: { key: string; res: NonNullable<Awaited<ReturnType<typeof pickClaims>>> } | undefined;
+let layoutStats: Record<string, unknown> | undefined;
+let diagRedraw: (() => void) | undefined;
 let moreOpen = false; // user approved sending their (scrubbed) custom request text this session
 
 interface LedgerRow { step: string; source: Source; ms: number; bytes: number; payload?: string; note?: string; attempted?: string }
@@ -69,7 +78,7 @@ const SRC: Record<Source, { label: string; short: string; cls: string; ic: strin
 };
 const BADGE = {
   verified: ['Verified', 'ok'], no_figures: ['Verified', 'ok'], mismatch: ['Corrected', 'warn'],
-  leak: ['Identifier removed', 'bad'], unconfirmed: ['Unconfirmed', 'bad'],
+  leak: ['Identifier removed', 'bad'], unconfirmed: ['Unconfirmed', 'bad'], declared: ['Declared by me', 'declared'],
 } as const;
 const PRESET_IC: Record<RequesterId, string> = { landlord: 'home', lender: 'bank', employer: 'briefcase', custom: 'sparkle' };
 const MODES: { id: Mode; label: string; sub: string; ic: string }[] = [
@@ -132,8 +141,18 @@ function shell() {
       <div class="fields">
         <label class="field" id="rentF"><span>Proposed monthly rent</span><div class="affix"><i>KES</i><input type="number" inputmode="numeric" min="0" step="500" id="rent" placeholder="18,000" /></div></label>
         <label class="field" id="loanF"><span>Loan amount</span><div class="affix"><i>KES</i><input type="number" inputmode="numeric" min="0" step="500" id="loan" placeholder="50,000" /></div></label>
+        <label class="field" id="incF"><span>Main income <em>optional · shown as declared</em></span><select id="incomeLabel"><option value="">Not stated</option>${(Object.keys(INCOME_LABELS) as IncomeLabel[]).map((k) => `<option value="${k}">${INCOME_LABELS[k].en}</option>`).join('')}</select></label>
         <label class="field grow"><span>What exactly did they ask for? <em>optional</em></span><input type="text" id="req" maxlength="300" autocomplete="off" placeholder="e.g. 6 months of statements to confirm you can pay rent" /></label>
       </div>
+      <fieldset class="rent-how" id="rentHow">
+        <legend>How do you pay rent? <em>you confirm it, TunzaSiri never guesses</em></legend>
+        <div class="opts">
+          <label class="opt"><input type="radio" name="rentMode" value="mpesa" /><span class="dot" aria-hidden="true"></span><span><b>From my M-Pesa</b><small>I'll tick who I pay</small></span></label>
+          <label class="opt"><input type="radio" name="rentMode" value="third_party" /><span class="dot" aria-hidden="true"></span><span><b>Paid for me</b><small>A sponsor, parent or employer pays it directly</small></span></label>
+          <label class="opt"><input type="radio" name="rentMode" value="first_time" /><span class="dot" aria-hidden="true"></span><span><b>First-time renter</b><small>No rent history yet: show affordability</small></span></label>
+        </div>
+        <div class="rent-pick" id="rentPick" hidden></div>
+      </fieldset>
     </li>
 
     <li class="card step" id="s2">
@@ -160,6 +179,7 @@ function shell() {
         <button class="chip ghost" id="clear">Clear</button>
       </div>
       <p class="loaded" id="loaded" role="status" aria-live="polite"></p>
+      <div class="inc-opts" id="incOpts" hidden></div>
     </li>
 
     <li class="card step" id="s3">
@@ -367,8 +387,8 @@ function setMode(m: Mode) {
 
 /** The exact text/JSON the current settings would send to cloud assist. Nothing in rules/device-only mode. */
 function showPayload() {
-  const facts = (all.length ? all : CLAIMS.map((c) => ({ id: c.id }))) as ClaimValue[];
-  const input: PickInput = { requester: preset().label, request: $<HTMLInputElement>('#req').value.trim(), facts, typical: preset().claims, sendRequest: requester === 'custom' };
+  const facts = (all.length ? all : CLAIMS.map((c) => ({ id: c.id }))).filter((c) => !USER_CONFIRMED.has(c.id)) as ClaimValue[];
+  const input: PickInput = { requester: preset().label, request: $<HTMLInputElement>('#req').value.trim(), facts, typical: (typicalNow.length ? typicalNow : preset().claims).filter((id) => !USER_CONFIRMED.has(id)), sendRequest: requester === 'custom' };
   const none = mode === 'rules' ? 'Offline Rules: nothing is sent anywhere. Zero network requests.'
     : mode === 'device' ? 'On-Device Only: nothing leaves this device. If Gemini Nano is not ready, built-in rules are used.' : '';
   const ci: CoverInput = { requester: preset().label.toLowerCase(), lang: $<HTMLSelectElement>('#lang').value as Lang, period: '', hash: '', claims: [] };
@@ -388,7 +408,49 @@ function setRequester(id: RequesterId) {
   $('#asks').textContent = preset().asks;
   $('#rentF').hidden = id !== 'landlord' && id !== 'custom';
   $('#loanF').hidden = id !== 'lender';
+  $('#rentHow').hidden = id !== 'landlord';
+  $('#incF').hidden = id === 'custom';
 }
+
+/** Mask a counterparty for the on-screen picker: first word and initials ("SAMUEL N."). Shown only on this device. */
+function mask(name: string): string {
+  const w = name.replace(/[^\p{L}\p{N}&' .-]/gu, ' ').trim().split(/\s+/).filter(Boolean);
+  if (!w.length) return 'Unnamed';
+  return [w[0], ...w.slice(1, 3).map((x) => x[0] + '.')].join(' ');
+}
+
+/** The recurring recipients the user may tick as rent. Names stay on screen only; the proof gets months and a rounded amount. */
+function renderRentPick() {
+  const box = $('#rentPick');
+  box.hidden = rentMode !== 'mpesa';
+  if (rentMode !== 'mpesa') return;
+  const t = parseAny($<HTMLTextAreaElement>('#sms').value.slice(0, MAX_INPUT));
+  if (!t.length) { box.innerHTML = `<p class="hint">${icon('info')} Add your statement in step 2. The people and Pay Bills you pay every month will appear here to tick.</p>`; return; }
+  const total = fullMonths(t, statementPeriod($<HTMLTextAreaElement>('#sms').value)?.from, statementPeriod($<HTMLTextAreaElement>('#sms').value)?.to).all.length;
+  const list = recurringRecipients(t, num('#rent')).slice(0, 6);
+  const valid = new Set(list.map((r) => r.key));
+  rentParties = new Set([...rentParties].filter((k) => valid.has(k)));
+  const kind = (k: string) => (k === 'paybill' ? 'Pay Bill' : k === 'till' ? 'Till' : 'Person');
+  box.innerHTML = list.length
+    ? `<p class="hint">Tick who you pay rent to. Names stay on this device; the proof says only "the same recipient (chosen by me)".</p>
+      <ul class="picks">${list.map((r) => `<li><label class="pick"><input type="checkbox" value="${esc(r.key)}" ${rentParties.has(r.key) ? 'checked' : ''} /><span class="box" aria-hidden="true"></span><span><b>${esc(mask(r.party))}</b><small>${kind(r.kind)} · about ${kes(Math.round(r.typical / 100) * 100)} · ${r.months} of ${total} months</small></span></label></li>`).join('')}</ul>`
+    : `<p class="hint">${icon('info')} No payment repeats across months in this statement. If someone else pays your rent, choose "Paid for me".</p>`;
+  box.querySelectorAll<HTMLInputElement>('input[type=checkbox]').forEach((cb) => (cb.onchange = () => { if (cb.checked) rentParties.add(cb.value); else rentParties.delete(cb.value); rebuildIfShown(); }));
+}
+
+/** Cash deposits and transfers from banks are not counted as income unless the user says so. */
+function renderIncOpts(t: Txn[]) {
+  const dep = t.filter((x) => x.kind === 'deposit').length, bank = t.filter((x) => x.kind === 'bank_in').length;
+  const box = $('#incOpts');
+  const was = { d: !!document.querySelector<HTMLInputElement>('#countDep')?.checked, b: !!document.querySelector<HTMLInputElement>('#countBank')?.checked };
+  box.hidden = !dep && !bank;
+  box.innerHTML = `${dep ? `<label class="pick sm"><input type="checkbox" id="countDep" ${was.d ? 'checked' : ''} /><span class="box" aria-hidden="true"></span><span>Count my ${dep} cash deposit${dep > 1 ? 's' : ''} at agents as income</span></label>` : ''}
+    ${bank ? `<label class="pick sm"><input type="checkbox" id="countBank" ${was.b ? 'checked' : ''} /><span class="box" aria-hidden="true"></span><span>Count ${bank} transfer${bank > 1 ? 's' : ''} from banks as income</span></label>` : ''}
+    <small class="fine">Off by default: these are often your own money moving. Fuliza, M-Shwari and reversals never count as income.</small>`;
+  box.querySelectorAll<HTMLInputElement>('input').forEach((cb) => (cb.onchange = rebuildIfShown));
+}
+
+const rebuildIfShown = () => { if (!$('#results').hidden && txns.length && !sealed) void build(true); };
 
 function loadText(text: string, label: string) {
   $<HTMLTextAreaElement>('#sms').value = text;
@@ -397,12 +459,15 @@ function loadText(text: string, label: string) {
     ? `${icon('check')} <b>${esc(label)}</b> · ${t.length} transactions across ${months(t).length} months, kept on this device`
     : text.trim() ? `${icon('alert')} No M-Pesa transactions recognised yet. Check the format.` : '';
   $('#loaded').className = `loaded ${t.length ? 'ok' : 'warn'}`;
+  renderIncOpts(t);
+  renderRentPick();
 }
 
 async function readPdf(file: File, password?: string) {
   const { pdfText, NeedsPassword } = await import('./lib/pdf');
   try {
     const t = await pdfText(file, password);
+    layoutStats = (await import('./lib/pdf')).lastLayout as Record<string, unknown> | undefined;
     loadText(t, file.name);
     $('#pwRow').hidden = true;
     pendingPdf = undefined;
@@ -422,7 +487,7 @@ let pendingPdf: File | undefined;
 // ============================================================================================================
 const num = (sel: string) => Math.max(0, Number($<HTMLInputElement>(sel).value) || 0) || undefined;
 
-async function build() {
+async function build(quiet = false) {
   const seq = ++buildSeq;
   const text = $<HTMLTextAreaElement>('#sms').value.slice(0, MAX_INPUT);
   txns = parseAny(text);
@@ -433,20 +498,36 @@ async function build() {
     $('#parsed').className = 'parsed warn';
     return;
   }
+  const bk = breakKind(chain.breaks.length, chain.checked);
   $('#parsed').innerHTML = `${txns.length} transactions (${smsN} SMS, ${txns.length - smsN} statement rows) · ${months(txns).length} months · ` +
-    (chain.breaks.length ? `<span class="badge bad">${icon('alert')} Balance chain broken at ${chain.breaks.length} point(s)</span>` : `<span class="badge ok">${icon('check')} Balance chain intact</span>`);
+    (bk === 'unread' ? `<span class="badge warn">${icon('alert')} Could not fully read ${chain.breaks.length} row${chain.breaks.length > 1 ? 's' : ''}</span>`
+      : bk === 'edited' ? `<span class="badge bad">${icon('alert')} Balance chain broken at ${chain.breaks.length} point(s)</span>` : `<span class="badge ok">${icon('check')} Balance chain intact</span>`);
   $('#parsed').className = 'parsed';
 
-  const ctx = { txns, rentKES: num('#rent'), loanKES: num('#loan') };
+  const period = statementPeriod(text);
+  const ctx: Ctx = {
+    txns, rentKES: num('#rent'), loanKES: num('#loan'), from: period?.from, to: period?.to,
+    rentMode: requester === 'landlord' ? rentMode : undefined, rentParties: [...rentParties],
+    incomeLabel: requester === 'custom' ? undefined : ($<HTMLSelectElement>('#incomeLabel').value as IncomeLabel) || undefined,
+    countDeposits: !!document.querySelector<HTMLInputElement>('#countDep')?.checked, countBank: !!document.querySelector<HTMLInputElement>('#countBank')?.checked,
+  };
   const req = $<HTMLInputElement>('#req').value.trim();
   all = computeAll(CLAIMS.map((c) => c.id), ctx);
+  const have0 = new Set(all.map((c) => c.id));
+  // A cushion that rounds to nothing says little: it stays available under "more facts" but is not pre-ticked.
+  const thin = (id: ClaimId) => id === 'min_end_balance' && (all.find((c) => c.id === id)?.value ?? 0) < 500;
+  typicalNow = typicalFor(requester, ctx).filter((id) => have0.has(id) && !thin(id));
+  // The AI sees fact names only, and never the user-confirmed ones (rent recipient, declared facts): those are the user's call.
+  const aiFacts = all.filter((c) => !USER_CONFIRMED.has(c.id));
+  const aiTypical = typicalNow.filter((id) => !USER_CONFIRMED.has(id));
+  const confirmed = typicalNow.filter((id) => USER_CONFIRMED.has(id));
   ids = identifiers(txns);
   reasons = new Map(); withheld = []; pickNote = ''; coreNote = '';
   let picked: ClaimId[] | undefined;
 
   const r = mode === 'rules' ? undefined : route();
   if (r !== undefined && configured) {
-    const input: PickInput = { requester: preset().label, request: req, facts: all, typical: preset().claims, sendRequest: requester === 'custom' };
+    const input: PickInput = { requester: preset().label, request: req, facts: aiFacts, typical: aiTypical, sendRequest: requester === 'custom' };
     let allowRequest = true;
     if (r === InferenceMode.ONLY_IN_CLOUD && input.sendRequest && scrubRequest(req) && !cloudRequestOk) allowRequest = await confirmRequest(input);
     if (!allowRequest) input.request = '';
@@ -454,18 +535,26 @@ async function build() {
     const coldNano = onDevice && nanoWarmState() !== 'warm';
     const parsedHtml = $('#parsed').innerHTML;
     const t0 = performance.now();
-    const where = onDevice ? 'on your device' : 'with cloud assist (no figures)';
-    const sub = coldNano ? `the first run loads Gemini Nano into memory (up to ${Math.round(firstBudget() / 1000)} s). Built-in rules take over if it takes longer.` : onDevice ? 'Gemini Nano is reading the fact names. Built-in rules take over if it stalls.' : 'Built-in rules take over if the cloud is slow.';
-    $('#parsed').innerHTML = `<span class="working"><span class="dot-spin" aria-hidden="true"></span> Choosing facts ${where}… <b class="mono" id="pickProg">0 s</b><small>${sub}</small></span>`;
-    const tick = setInterval(() => { const el = document.getElementById('pickProg'); if (el && !el.dataset.words) el.textContent = `${Math.round((performance.now() - t0) / 1000)} s`; }, 500);
-    const res = await pickClaims(input, (chars) => { const el = document.getElementById('pickProg'); if (el) { el.dataset.words = '1'; el.textContent = `${Math.round((performance.now() - t0) / 1000)} s · writing (${chars} chars)`; } });
-    clearInterval(tick);
-    $('#parsed').innerHTML = parsedHtml;
+    const key = JSON.stringify([requester, input.request, input.sendRequest, aiFacts.map((c) => c.id), aiTypical, r]);
+    const cached = pickCache?.key === key ? pickCache.res : undefined;
+    let res = cached;
+    if (!cached) {
+      const where = onDevice ? 'on-device' : 'with cloud assist (no figures)';
+      const last = Number(store.get(onDevice ? 'pickMsDevice' : 'pickMsCloud')) || 0;
+      const est = coldNano ? Math.round(firstBudget() / 1000) : last ? Math.max(2, Math.round(last / 1000)) : onDevice ? 15 : 5;
+      const sub = coldNano ? `The first run loads Gemini Nano into memory. Built-in rules take over if it takes longer.` : onDevice ? 'Gemini Nano is reading the fact names. Built-in rules take over if it stalls.' : 'Built-in rules take over if the cloud is slow.';
+      $('#parsed').innerHTML = `<span class="working"><span class="dot-spin" aria-hidden="true"></span> Picking facts ${where}… (~${est} s) <b class="mono" id="pickProg">0 s</b><small>${sub}</small></span>`;
+      const tick = setInterval(() => { const el = document.getElementById('pickProg'); if (el && !el.dataset.words) el.textContent = `${Math.round((performance.now() - t0) / 1000)} s`; }, 500);
+      res = await pickClaims(input, (chars) => { const el = document.getElementById('pickProg'); if (el) { el.dataset.words = '1'; el.textContent = `${Math.round((performance.now() - t0) / 1000)} s · writing (${chars} chars)`; } });
+      clearInterval(tick);
+      $('#parsed').innerHTML = parsedHtml;
+      if (res) { pickCache = { key, res }; store.set(res.source === 'on_device' ? 'pickMsDevice' : 'pickMsCloud', String(Math.round(res.ms))); }
+    }
     if (seq !== buildSeq) return;
     if (res) {
       // The AI refines the requester's preset; it may add facts, but never thins out the core.
       const aiIds = res.value.claims.map((c) => c.id);
-      const merged = withCore(aiIds, coreFacts(requester, preset().claims), all.map((c) => c.id));
+      const merged = withCore(aiIds, coreFacts(requester, aiTypical), aiFacts.map((c) => c.id));
       picked = merged.ids;
       if (merged.added.length) {
         const name = (id: ClaimId) => all.find((c) => c.id === id)?.label ?? id;
@@ -475,9 +564,10 @@ async function build() {
         res.value.withheld = res.value.withheld.filter((w) => !addedSet.has(w.toLowerCase()));
       }
       res.value.claims.forEach((c) => c.reason && reasons.set(c.id, c.reason));
-      withheld = res.value.withheld;
+      withheld = [...res.value.withheld];
       pickSource = res.source;
-      ledger.push({ step: 'Choose facts', source: res.source, ms: res.ms, bytes: res.source === 'in_cloud' ? res.bytes : 0, payload: res.payload, note: coreNote || undefined });
+      if (cached) ledger.push({ step: 'Choose facts', source: res.source, ms: 0, bytes: 0, note: 'Reused the earlier pick (same request and facts): no new AI call' });
+      else ledger.push({ step: 'Choose facts', source: res.source, ms: res.ms, bytes: res.source === 'in_cloud' ? res.bytes : 0, payload: res.payload, note: coreNote || undefined });
     } else {
       pickNote = lastAIError;
       // A failed cloud call may still have transmitted its payload: show it, never hide it.
@@ -488,9 +578,10 @@ async function build() {
     ledger.push({ step: 'Choose facts', source: 'rules', ms: 0, bytes: 0, note: mode === 'rules' ? 'Offline mode' : 'No on-device AI' });
   }
   if (!picked) {
-    picked = requester === 'custom' ? rulesPick(req, ctx.rentKES) : preset().claims;
+    picked = requester === 'custom' ? rulesPick(req, ctx.rentKES) : aiTypical;
     pickSource = 'rules';
   }
+  picked = [...picked, ...confirmed];
   const have = new Set(all.map((c) => c.id));
   aiPicked = new Set(picked.filter((id) => have.has(id)));
   selected = new Set(['period', ...aiPicked].filter((id) => have.has(id as ClaimId)) as ClaimId[]);
@@ -501,7 +592,8 @@ async function build() {
   await refreshDraft();
   renderLog(); renderLedger(); renderKept();
   resetCover();
-  $('#results').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  diagRedraw?.();
+  if (!quiet) $('#results').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
 }
 
 async function confirmRequest(input: PickInput): Promise<boolean> {
@@ -537,7 +629,8 @@ async function refreshDraft() {
 function renderProof() {
   if (!proof) return;
   const warned = proof.integrity.chainBreaks > 0;
-  const extra = [...selected].filter((id) => id !== 'period' && !aiPicked.has(id) && !preset().claims.includes(id));
+  const bk = breakKind(proof.integrity.chainBreaks, proof.integrity.chainChecked);
+  const extra = [...selected].filter((id) => id !== 'period' && !aiPicked.has(id) && !typicalNow.includes(id));
   $('#draftState').innerHTML = sealed ? `${icon('lock')} Sealed` : 'Draft · choose what to share';
   $('#draftState').className = `state ${sealed ? 'ok' : ''}`;
   const row = (d: (typeof CLAIMS)[number]) => {
@@ -545,7 +638,11 @@ function renderProof() {
     const on = selected.has(d.id);
     const c = checked.find((x) => x.claim.id === d.id);
     if (!v) {
-      const why = d.needs === 'rentKES' ? 'Enter the proposed rent in step 1 to add this' : 'Not found in this statement';
+      const why = d.needs === 'rentKES' ? 'Enter the proposed rent in step 1 to add this'
+        : d.id === 'rent_paid' ? (requester === 'landlord' ? 'Choose "From my M-Pesa" in step 1 and tick who you pay' : 'Only for a landlord, after you tick who you pay')
+        : d.id === 'rent_declared' ? (requester === 'landlord' ? 'Choose "Paid for me" in step 1 to add this' : 'Only for a landlord')
+        : d.id === 'income_source' ? (requester === 'custom' ? 'Not used for this requester' : 'Choose your main income in step 1 to add this')
+        : 'Not found in this statement';
       return `<li class="fact off disabled"><label><input type="checkbox" disabled /><span class="box" aria-hidden="true"></span><span class="fact-txt"><small>${esc(d.label)}</small><span class="muted">${why}</span></span></label></li>`;
     }
     const badge = c ? BADGE[c.badge] : undefined;
@@ -568,13 +665,13 @@ function renderProof() {
   <article class="proof ${sealed ? 'sealed' : 'draft'} ${warned ? 'warned' : ''}" id="proofCard" aria-label="Proof card">
     <header class="proof-head">
       <div><span class="mark sm" aria-hidden="true">${icon('shield')}</span>
-        <div><b>${warned ? 'Financial summary · integrity warning' : 'Verified financial summary'}</b><small>For ${esc(proof.requester.label)} · issued ${proof.issued}</small></div></div>
-      <span class="stamp ${warned ? 'bad' : sealed ? 'ok' : ''}">${warned ? 'Warning' : sealed ? 'Sealed' : 'Draft'}</span>
+        <div><b>${bk === 'unread' ? 'Financial summary · partly read' : warned ? 'Financial summary · integrity warning' : 'Verified financial summary'}</b><small>For ${esc(proof.requester.label)} · issued ${proof.issued}</small></div></div>
+      <span class="stamp ${warned ? 'bad' : sealed ? 'ok' : ''}">${bk === 'unread' ? 'Partly read' : warned ? 'Warning' : sealed ? 'Sealed' : 'Draft'}</span>
     </header>
     <ul class="facts">${rows}</ul>
     ${extra.length && !sealed ? `<p class="callout warn" role="status">${icon('alert')} <span><b>This includes more than a ${esc(preset().label.toLowerCase())} usually needs</b> (${extra.length} extra fact${extra.length > 1 ? 's' : ''}). Share only what they asked for.</span></p>` : ''}
     <p class="withheld"><b>Deliberately not shared:</b> ${withheld.map(esc).join(' · ')}</p>
-    <p class="integ ${warned ? 'bad' : ''}">${warned ? `${icon('alert')} ${proof.integrity.chainBreaks} balance-chain break(s): an amount in the source doesn't add up. Figures from the affected months are marked Unconfirmed.` : `${icon('check')} Balance chain intact across ${proof.integrity.transactions} transactions. Every figure recomputed by code.`}</p>
+    <p class="integ ${warned ? 'bad' : ''}">${bk === 'unread' ? `${icon('alert')} Could not fully read ${proof.integrity.chainBreaks} row(s) of this statement: a limit of TunzaSiri's reader, not a sign of editing. Figures that use those rows are marked Unconfirmed.` : warned ? `${icon('alert')} ${proof.integrity.chainBreaks} balance-chain break(s): an amount in the source doesn't add up. Figures from the affected months are marked Unconfirmed.` : `${icon('check')} Balance chain intact across ${proof.integrity.transactions} transactions. Every figure recomputed by code.`}</p>
     <footer class="proof-foot">
       <div><small>${sealed ? 'Proof ID' : 'Draft ID · changes as you tick'}</small><b class="mono" id="proofId">${shortHash(hash)}</b></div>
       <div class="qr-print" id="qrPrint"></div>
@@ -783,6 +880,7 @@ function startDiag() {
     `TunzaSiri diag · ${new Date().toISOString()}`, `chrome ${chrome} · mode ${mode} · route ${currentRoute() ?? 'rules'} · nano ${nano}`,
     `LanguageModel ${diag.lm || 'LanguageModel' in self ? 'yes' : 'no'} · availability ${diag.availability || nano} · warm ${nanoWarmState()}`,
     `warm: create ${diag.warmCreateMs} ms · first prompt ${diag.warmPromptMs} ms${diag.warmError ? ' · error ' + diag.warmError : ''} · sessions new ${diag.creates} / cloned ${diag.clones}`,
+    ...stmtCheck().map(([k, v]) => `statement check · ${k}: ${v}`),
     ...diag.calls.map((c) => `#${c.id} ${c.kind} [${c.route}] session ${c.session ?? '-'} ${c.sessionMs ?? '-'} ms · first words ${c.firstMs ?? '-'} ms · total ${c.totalMs ?? '…'} ms · ${c.chunks} chunks / ${c.chars} chars · ${c.source ?? '-'} · ${c.outcome}${c.rejected ? '\n   rejected text: ' + JSON.stringify(c.rejected) : ''}`),
   ].join('\n');
   const openRaw = new Set<number>();
@@ -797,6 +895,7 @@ function startDiag() {
   const draw = () => {
     body.innerHTML = `<table>${row('Chrome', chrome)}${row('Mode / route', `${mode} / ${currentRoute() ?? 'rules'}`)}${row('availability()', diag.availability || nano)}${row('Warm state', nanoWarmState())}
       ${row('Warm session create', diag.warmCreateMs + ' ms')}${row('Warm first prompt', diag.warmPromptMs + ' ms')}${diag.warmError ? row('Warm error', diag.warmError) : ''}${row('Sessions new / cloned', `${diag.creates} / ${diag.clones}`)}</table>
+      <p class="diag-sec">Statement check <small>counts only, no names or details</small></p><table>${stmtCheck().map(([k, v]) => row(k, v)).join('') || row('Statement', 'not built yet')}</table>
       <ol class="diag-calls">${diag.calls.map((c) => `<li><b>#${c.id} ${c.kind}</b> <span class="mono">${esc(c.route)}</span><br><span class="mono">session ${c.session ?? '-'} ${c.sessionMs ?? '-'} ms · first words ${c.firstMs ?? '-'} ms · total ${c.totalMs ?? '…'} ms · ${c.chunks} chunks / ${c.chars} chars · ${c.source ?? '-'}</span><br><span class="${c.outcome === 'ok' ? 'ok' : c.outcome === 'running' ? '' : 'bad'}">${esc(c.outcome)}</span>${c.rejected ? `<details class="diag-raw" data-call="${c.id}" ${openRaw.has(c.id) ? 'open' : ''}><summary>Rejected AI text (stays on this device)</summary><pre>${esc(c.rejected)}</pre></details>` : ''}</li>`).join('') || '<li>No AI calls yet. Build or Draft note.</li>'}</ol>`;
     body.querySelectorAll<HTMLDetailsElement>('details[data-call]').forEach((d) => d.addEventListener('toggle', () => { const id = Number(d.dataset.call); if (d.open) openRaw.add(id); else openRaw.delete(id); }));
     const ps = pillState();
@@ -807,7 +906,33 @@ function startDiag() {
   let queued = false;
   onDiag(() => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; if (box.isConnected) draw(); }); } });
   onWarmChange(() => box.isConnected && draw());
+  diagRedraw = () => box.isConnected && draw();
   place(); draw();
+}
+
+/** ?diag Statement check: how the reader and parser saw the statement. Counts, row indexes and deltas only. */
+function stmtCheck(): [string, string][] {
+  if (!txns.length) return [];
+  const out: [string, string][] = [];
+  const L = layoutStats as any;
+  if (L) out.push(['PDF reader', `${L.mode}${L.layoutBreaks != null ? ` (layout ${L.layoutBreaks} / text ${L.textBreaks} breaks)` : ''} · ${L.pages} page(s) · ${L.anchors} rows found · ${L.wrapped} wrapped lines joined · dropped: ${L.columnHeaderPages} column headers, ${L.headerLines} header, ${L.summaryLines} summary, ${L.footerLines} footer, ${L.strayLines} stray`]);
+  const P = lastParse;
+  out.push(['Rows', `${P.rows} read · ${P.completed} completed · ${P.skippedStatus} skipped (failed/reversed status) · ${P.noBalance} without balance · source ${P.source}`]);
+  out.push(['Charges', `${P.chargesFolded} folded into their payment · ${P.chargesAlone} kept as own rows · ${P.sharedReceipts} rows sharing a receipt`]);
+  const kinds: Record<string, number> = {};
+  for (const t of txns) kinds[t.kind] = (kinds[t.kind] ?? 0) + 1;
+  out.push(['Kinds', Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(' · ')]);
+  const fm = fullMonths(txns, statementPeriod($<HTMLTextAreaElement>('#sms').value)?.from, statementPeriod($<HTMLTextAreaElement>('#sms').value)?.to);
+  out.push(['Months', `${fm.all.length} in period · ${fm.full.length} full · ${fm.partial.length} partial edge month(s) left out of monthly figures`]);
+  const bk = breakKind(chain.breaks.length, chain.checked);
+  out.push(['Balance chain', `${chain.checked} links checked · ${chain.breaks.length} break(s)${chain.breaks.length ? ` · reads as ${bk === 'unread' ? 'reader limit' : 'possible edit'}` : ''}`]);
+  const withBal = txns.filter((t) => t.balance != null);
+  chain.breaks.slice(0, 25).forEach((b, i) => {
+    const t = withBal[b.index];
+    out.push([`Break ${i + 1}`, `row ${b.index} of ${withBal.length} · ${t?.kind ?? '?'} ${t?.direction ?? ''} · expected change ${b.delta.toFixed(2)} · actual ${b.actual.toFixed(2)}`]);
+  });
+  if (chain.breaks.length > 25) out.push(['More breaks', String(chain.breaks.length - 25)]);
+  return out;
 }
 
 function renderLedger() {
@@ -945,9 +1070,9 @@ function verdictHtml(r: VerifyResult, rec: Awaited<ReturnType<typeof lookupProof
   }
   const p = r.proof!;
   return `<div class="verdict ok"><span class="v-ic">${icon('check')}</span><div><b>Unchanged since issued</b><p>Every figure matches Proof ID <span class="mono">${shortHash(r.hash!)}</span>.</p></div></div>
-    <ul class="facts r-facts">${p.claims.map((c) => `<li class="fact on"><span class="tick" aria-hidden="true">${icon('check')}</span><span class="fact-txt"><small>${esc(c.label)}</small><span class="val">${esc(c.text)}</span></span>${c.badge === 'unconfirmed' ? '<span class="badge bad">Unconfirmed</span>' : ''}</li>`).join('')}</ul>
+    <ul class="facts r-facts">${p.claims.map((c) => `<li class="fact on"><span class="tick" aria-hidden="true">${icon('check')}</span><span class="fact-txt"><small>${esc(c.label)}</small><span class="val">${esc(c.text)}</span></span>${c.badge === 'unconfirmed' ? '<span class="badge bad">Unconfirmed</span>' : c.badge === 'declared' ? '<span class="badge declared">Declared by sender</span>' : ''}</li>`).join('')}</ul>
     <dl class="r-meta"><div><dt>Prepared for</dt><dd>${esc(p.requester.label)}</dd></div><div><dt>Issued</dt><dd>${esc(p.issued)}</dd></div>
-      <div><dt>Balance chain</dt><dd>${p.integrity.chainBreaks ? `<span class="badge bad">${p.integrity.chainBreaks} break(s)</span>` : `Intact · ${p.integrity.transactions} transactions`}</dd></div>
+      <div><dt>Balance chain</dt><dd>${p.integrity.chainBreaks ? (breakKind(p.integrity.chainBreaks, p.integrity.chainChecked) === 'unread' ? `<span class="badge warn">${p.integrity.chainBreaks} row(s) not fully read</span>` : `<span class="badge bad">${p.integrity.chainBreaks} break(s)</span>`) : `Intact · ${p.integrity.transactions} transactions`}</dd></div>
       <div><dt>Registry</dt><dd id="regLine">${regLine || '…'}</dd></div></dl>
     <p class="fine honest">This confirms the card was not edited after TunzaSiri issued it, not that Safaricom certified the underlying SMS.</p>`;
 }
@@ -1035,7 +1160,9 @@ function wire() {
   ['dragenter', 'dragover'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('over'); }));
   ['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, () => drop.classList.remove('over')));
   drop.addEventListener('drop', (e) => { e.preventDefault(); const f = (e as DragEvent).dataTransfer?.files?.[0]; if (f) void readPdf(f); });
-  $('#build').onclick = (e) => busy(e.currentTarget as HTMLButtonElement, build);
+  $$<HTMLInputElement>('input[name=rentMode]').forEach((r) => (r.onchange = () => { rentMode = r.value as RentMode; renderRentPick(); rebuildIfShown(); }));
+  $<HTMLSelectElement>('#incomeLabel').onchange = rebuildIfShown;
+  $('#build').onclick = (e) => busy(e.currentTarget as HTMLButtonElement, () => build());
   $('#cover').onclick = (e) => busy(e.currentTarget as HTMLButtonElement, cover, 'Drafting…');
   $('#copyLink').onclick = () => copy(link(), 'Link copied. Paste it anywhere.');
   $('#pdfOut').onclick = () => window.print();
@@ -1113,7 +1240,7 @@ async function openShared() {
     $<HTMLInputElement>('#rent').value = '18000'; $<HTMLInputElement>('#loan').value = '50000';
     loadText(q0.has('statement') ? SAMPLE_STATEMENT : SAMPLE, q0.has('statement') ? 'Demo statement (synthetic)' : 'Demo SMS (synthetic)');
     if (q0.has('tamper')) $('#tamper').click();
-    await busy($<HTMLButtonElement>('#build'), build);
+    await busy($<HTMLButtonElement>('#build'), () => build());
     if (q0.has('seal') || q0.has('note')) await seal();
     if (q0.has('note')) await busy($<HTMLButtonElement>('#cover'), cover, 'Drafting…');
     return;

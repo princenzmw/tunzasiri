@@ -17,7 +17,7 @@ Kenya's Data Protection Act (2019) states that personal data collection should s
 ## What it does
 1. **Who is asking:** Landlord / agent, Lender / SACCO, Employer / HR, or someone else (with what they asked for), plus the proposed rent or loan amount.
 2. **Evidence stays in the browser:** drop the statement PDF (password-protected PDFs open locally), paste statement text or SMS, or, on Android with the app installed, share the PDF straight from Files or WhatsApp.
-3. **AI picks the minimum; code computes every number:** 12 facts are computed deterministically (income, steady months, rent paid, rent-to-income, balances, repayments, savings, surplus). AI chooses which ones this requester needs and why. Sentences are deterministic wording, verified against the transactions.
+3. **AI picks the minimum; code computes every number:** 13 facts are computed deterministically (income, steady months, regular sender, rent to a recipient the user ticked, rent-to-income, balances, repayments, savings, surplus), plus 2 the user declares (income source, rent paid by a third party), always badged "Declared by me". AI chooses which ones this requester needs and why. Sentences are deterministic wording, verified against the transactions.
 4. **You stay in control:** a draft card with tick boxes; every tick recomputes the Proof ID live. Facts a requester doesn't usually need come with a gentle warning.
 5. **Seal and share in one scan:** sealing registers only the hash. A QR code and link carry a compact, lossless copy of the proof in the URL fragment (`#v=…`, never sent to any server). Share by WhatsApp, the native share sheet, copy link, PDF, or proof file.
 6. **Recipient check:** scanning opens a full-screen card that recomputes the SHA-256 offline: **Unchanged since issued**, or **Not valid** if any figure was edited, plus the registry date and an honest line on what this does and doesn't prove.
@@ -54,7 +54,7 @@ await downloadModel.initializeDeviceModel((p) => progressBar(p));
 - `verify.ts`: figure and leak checks, balance chain, canonical SHA-256 Proof ID, and a lossless compact codec (native deflate-raw + base64url, ≈400 chars, 4 KB decode cap) for QR codes and links.
 - `ai.ts`: hybrid routing, zero-figure payloads, placeholder cover notes, timeouts, minimisation guard.
 - **Firebase:** AI Logic, App Check (reCAPTCHA Enterprise), Remote Config (`cloud_model`, `prompt_version`, `mode_default`), Anonymous Auth + Firestore hash-only registry, Hosting.
-- **108 unit tests** plus a scripted browser hand-test (real clicks, typing and PDF upload on desktop and a 390×844 phone viewport) covering all three modes, network-level zero-figure checks, QR decoding, tamper detection, timeouts and offline use.
+- **131 unit tests** plus a scripted browser hand-test (real clicks, typing and PDF upload on desktop and a 390×844 phone viewport) covering all three modes, network-level zero-figure checks, QR decoding, tamper detection, timeouts and offline use.
 
 ## How it is different
 - **Spending trackers** answer *"where did my money go?"* for the account owner. TunzaSiri solves **outbound data minimization**: answering *"what is the minimum I must prove to an outside party, and how can they verify it independently?"*
@@ -69,7 +69,8 @@ I entered two projects in this hackathon, and they solve different problems for 
 - **"Unchanged since issued", not "Authentic".** The recipient card confirms the card was not edited after TunzaSiri issued it, not that Safaricom certified the underlying SMS. The registry is a convenience (issue date); the offline hash check stands on its own.
 - **Gemini Nano in the browser** runs on desktop Chrome only, with plenty of free disk and memory. Everyone else uses zero-figure cloud assist or Offline Rules, which is why Layer 0 is a complete product.
 - **Free-tier cloud assist.** Google's Gemini API free tier lets people at Google read prompts, so prompts hold fact names only. It is for users 18+ outside the EEA, UK and Switzerland; those users (and anyone offline) use on-device or Offline Rules and lose nothing.
-- **Real-statement coverage.** Fuliza, Pochi la Biashara, M-Shwari and KCB M-Pesa rows are not parsed specially yet (no guessed patterns); the balance check flags what it cannot confirm.
+- **Rent is user-confirmed, never guessed.** TunzaSiri does not infer rent from payee names. The user ticks the recipient they pay (the proof says "the same recipient (chosen by me)"), declares that a sponsor, parent or employer pays it (shown as "Declared by me", never as verified), or marks themselves a first-time renter, which shifts the landlord facts to affordability.
+- **Real statements.** The PDF reader rebuilds Safaricom's table from text positions (Receipt No, Completion Time, Details, Status, Paid In, Withdrawn, Balance), drops page headers, the page-1 summary and footers, skips Failed and Reversed rows, and takes direction from the column, never from the wording. Income counts money from people, employers and sponsors; Fuliza, M-Shwari and other own-account moves, and reversals, do not count, and cash deposits only count if the user opts in. It is tested on synthetic multi-page statements that copy the public layout (Fuliza draws and repayments, M-Shwari, Pochi, charges, reversals, same-second rows) with 0 balance-chain breaks. The author also tests it privately on his own real statements; only counts (rows read, rows skipped, chain breaks) leave that test, via the `?diag` Statement check. Rows the reader cannot lay out are reported as "could not fully read", not guessed and not called tampering.
 
 ## Challenges we ran into
 - **Phones and low-end laptops can't run Nano in the browser.** Rather than make them wait for a model they can't use, or send their data to the cloud, we redesigned the prompts so the cloud only ever sees fact names. The figures are filled in on the device.
@@ -88,7 +89,6 @@ I entered two projects in this hackathon, and they solve different problems for 
 Hybrid AI isn't only about where the model runs; it's about what the model needs to see. Once the cloud only needs names, the privacy promise stays the same whichever path a device can take.
 
 ## What is next
-- Confirmed row formats for Fuliza, Pochi la Biashara, M-Shwari and KCB M-Pesa (plumbing and tests are in place, awaiting real row labels).
 - Android companion app using Gemini Nano via ML Kit GenAI and the Firebase AI Logic Android SDK.
 - Direct importers for Kenyan commercial bank and SACCO PDF statements.
 - Optional WebAuthn passkey signatures alongside the Firestore timestamp registry.

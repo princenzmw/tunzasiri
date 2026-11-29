@@ -1,6 +1,39 @@
 // Read an M-Pesa statement PDF entirely in the browser (pdf.js). The file never leaves the device.
 // Statements are usually protected with a password (often the ID number); it is used locally and not stored.
+import { readStatementLayout, canonicalText, type PdfItem, type LayoutStats } from './statement';
+import { parseStatement } from './parse';
+import { balanceChain } from './verify';
 export class NeedsPassword extends Error {}
+
+/** Layout counts from the last PDF read (no text, names or numbers): shown in the ?diag Statement check. */
+export let lastLayout: (LayoutStats & { mode: 'layout' | 'text'; layoutBreaks?: number; textBreaks?: number }) | undefined;
+
+export function toItems(content: { items: any[] }): PdfItem[] {
+  return content.items.filter((it: any) => 'str' in it && it.str.trim()).map((it: any) => ({
+    s: it.str, x: it.transform[4], y: it.transform[5], w: it.width ?? 0, h: it.height || Math.abs(it.transform[3]) || 7,
+  }));
+}
+
+/**
+ * Positioned items → text for the parser. Two readings are tried: the column layout (Safaricom's table, rebuilt from
+ * x positions) and plain reading order (for PDFs that are just printed text). The one whose balances chain better wins.
+ */
+export function pagesToText(pages: PdfItem[][]): string {
+  const { rows, stats } = readStatementLayout(pages);
+  const plain = pages.map((p) => [...p].sort((a, b) => b.y - a.y || a.x - b.x).map((i) => i.s).join(' ')).join('\n');
+  const score = (t: string) => { const tx = parseStatement(t); return { n: tx.length, breaks: balanceChain(tx).breaks.length }; };
+  const p = score(plain);
+  if (rows.length) {
+    const text = canonicalText(rows, stats.period);
+    const l = score(text);
+    const useLayout = l.n > 0 && (l.breaks <= p.breaks || p.n < l.n * 0.9);
+    lastLayout = { ...stats, mode: useLayout ? 'layout' : 'text', layoutBreaks: l.breaks, textBreaks: p.breaks };
+    if (useLayout) return text;
+    return plain;
+  }
+  lastLayout = { ...stats, mode: 'text', textBreaks: p.breaks };
+  return plain;
+}
 
 export async function pdfText(file: File, password?: string): Promise<string> {
   const pdfjs = await import('pdfjs-dist');
@@ -14,11 +47,8 @@ export async function pdfText(file: File, password?: string): Promise<string> {
     if (e?.name === 'PasswordException') throw new NeedsPassword(e.code === 2 ? 'wrong' : 'needed');
     throw e;
   }
-  const pages: string[] = [];
-  for (let i = 1; i <= doc.numPages; i++) {
-    const c = await (await doc.getPage(i)).getTextContent();
-    pages.push(c.items.map((it: any) => ('str' in it ? it.str : '')).join(' '));
-  }
+  const pages: PdfItem[][] = [];
+  for (let i = 1; i <= doc.numPages; i++) pages.push(toItems(await (await doc.getPage(i)).getTextContent()));
   await (doc as any).cleanup?.();
-  return pages.join('\n');
+  return pagesToText(pages);
 }

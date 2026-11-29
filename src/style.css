@@ -141,6 +141,7 @@ main { max-width: 1180px; margin: 0 auto; padding: clamp(20px, 4vw, 44px) clamp(
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 0.85rem; font-weight: 600; color: var(--ink2); min-width: 180px; }
 .field em { font-weight: 400; color: var(--muted); font-style: normal; }
 .field.grow { flex: 1 1 280px; }
+#incF, #loanF { flex: 1 1 200px; }
 input[type='text'], input[type='number'], input[type='password'], select, textarea {
   font: inherit; font-size: 1rem; color: var(--ink); background: var(--surface); border: 1.5px solid var(--line2); border-radius: var(--r-sm); padding: 11px 14px; min-height: 48px; width: 100%; transition: border-color .2s, box-shadow .2s;
 }
@@ -462,3 +463,37 @@ dialog[open] { animation: pop .25s cubic-bezier(.2,.8,.2,1.1); }
 .v-note .ic { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--muted); }
 .hint.small { font-size: .8rem; margin-top: -4px; }
 .core-note { color: var(--ink2); } .core-note .ic { width: 14px; height: 14px; color: var(--ok); vertical-align: -2px; }
+
+/* ---------- rent and income: user-confirmed, never guessed ---------- */
+.rent-how { margin: 18px 0 0; padding: 0; border: 0; min-width: 0; }
+.rent-how[hidden] { display: none; }
+.rent-how legend { padding: 0; margin-bottom: 8px; font-size: .85rem; font-weight: 600; color: var(--ink2); }
+.rent-how legend em { font-weight: 400; color: var(--muted); font-style: normal; margin-left: 4px; }
+.opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+.opt { position: relative; display: flex; gap: 10px; align-items: flex-start; min-height: 64px; padding: 12px 14px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--surface2); cursor: pointer; transition: border-color .2s, background .2s, box-shadow .2s; }
+.opt:hover { border-color: var(--line2); }
+.opt input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.opt .dot { width: 20px; height: 20px; flex: none; margin-top: 1px; border-radius: 50%; border: 2px solid var(--line2); background: var(--surface); display: grid; place-items: center; transition: border-color .15s; }
+.opt b { display: block; font-size: .92rem; } .opt small { display: block; color: var(--muted); font-size: .8rem; line-height: 1.35; }
+.opt:has(input:checked) { border-color: var(--brand); background: var(--brand-soft); box-shadow: 0 0 0 3px color-mix(in oklab, var(--brand) 14%, transparent); }
+.opt input:checked + .dot { border-color: var(--brand); }
+.opt input:checked + .dot::after { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--brand); }
+.opt:has(input:focus-visible) { box-shadow: var(--focus); }
+.rent-pick { margin-top: 12px; padding: 12px 14px; border-radius: 14px; border: 1px dashed var(--line2); background: color-mix(in oklab, var(--surface) 70%, transparent); }
+.rent-pick .hint { margin: 0; display: flex; gap: 8px; align-items: flex-start; } .rent-pick .hint .ic { width: 18px; height: 18px; flex: none; margin-top: 2px; color: var(--brand); }
+.picks { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 2px 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }
+.pick { position: relative; display: flex; gap: 12px; align-items: flex-start; padding: 10px 4px; min-height: 48px; cursor: pointer; border-radius: 10px; }
+.pick:hover { background: var(--surface2); }
+.pick input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.pick b { display: block; font-size: .95rem; } .pick small { display: block; color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
+.pick input:checked + .box { background: var(--brand); border-color: var(--brand); }
+.pick input:checked + .box::after { content: ''; width: 6px; height: 11px; border: solid var(--brand-ink); border-width: 0 2.5px 2.5px 0; transform: translateY(-1px) rotate(45deg); }
+.pick input:focus-visible + .box { box-shadow: var(--focus); }
+.pick.sm { min-height: 44px; padding: 8px 4px; font-size: .88rem; align-items: center; }
+.pick.sm .box { margin-top: 0; }
+.inc-opts { margin-top: 10px; display: grid; gap: 2px; }
+.inc-opts[hidden] { display: none; }
+.inc-opts .fine { padding-left: 38px; }
+.badge.declared { background: var(--gold-soft); color: var(--gold); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--gold) 35%, transparent); }
+.fact:has(.badge.declared) .val { font-style: italic; }
+.diag-sec { margin: 10px 0 4px; font-weight: 650; } .diag-sec small { font-weight: 400; color: var(--muted); margin-left: 6px; }

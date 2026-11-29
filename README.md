@@ -61,7 +61,7 @@ The user picks **Auto Hybrid** (default), **On-Device Only** or **Offline Rules*
 ```bash
 npm install
 npm run dev     # Chrome with Gemini Nano enabled for the on-device path
-npm test        # 108 Vitest tests: parsers, ordering, claims, zero-figure payloads, placeholders, routing, codec, tamper
+npm test        # 131 Vitest tests: parsers (incl. synthetic Safaricom-layout PDFs), ordering, claims, zero-figure payloads, placeholders, routing, codec, tamper
 npm run build   # type check + production bundle + service worker
 ```
 Demo URL parameters (synthetic data): `/?demo`, `/?demo=lender&statement`, `/?demo=employer`, `/?demo&tamper`, `/?demo&seal`, `/?demo&note`, `/?nonano` (behave as a device without Nano), `/?mode=rules|device|auto`.
@@ -69,10 +69,12 @@ Demo URL parameters (synthetic data): `/?demo`, `/?demo=lender&statement`, `/?de
 Deploy: `npm run build && firebase deploy --only hosting,firestore:rules`
 
 ## Project structure
-- `src/lib/parse.ts`: SMS and statement parsers, chronological ordering with balance-continuity tie-break
+- `src/lib/parse.ts`: SMS and statement parsers (direction from the Paid In / Withdrawn column; Fuliza, M-Shwari, Pochi, charges, reversals classified), chronological ordering with balance-continuity tie-break
+- `src/lib/statement.ts`: Safaricom full-statement layout reader (rebuilds columns from PDF text positions; drops headers, summary and footers)
 - `src/lib/kinds.ts`: plumbing for Fuliza, Pochi la Biashara, M-Shwari and KCB M-Pesa rows (placeholders until real row labels are confirmed; no guessed formats)
-- `src/lib/pdf.ts`: client-side PDF text extraction with password support
-- `src/lib/proof.ts`: requester presets, 12 computed claims, kept-private counters
+- `src/lib/pdf.ts`: client-side PDF reading with password support; picks the layout or plain reading, whichever balances chain
+- `scripts/make-statement-fixture.py`: builds the synthetic multi-page Safaricom-layout test statements in `test/fixtures/`
+- `src/lib/proof.ts`: requester presets (adjusted to how rent is paid), 13 computed and 2 declared claims, kept-private counters
 - `src/lib/verify.ts`: figure and leak checks, balance chain, canonical SHA-256, compact QR/link codec
 - `src/lib/ai.ts`: hybrid routing, zero-figure payloads, placeholder cover notes, timeouts
 - `src/lib/firebase.ts`: App Check, Remote Config, Auth, Firestore registry with timeouts

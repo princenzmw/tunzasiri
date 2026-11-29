@@ -2,7 +2,7 @@
 import type { Txn } from './parse';
 import { CLAIMS, PRESETS, UNIT, type ClaimId, type ClaimValue, type RequesterId } from './proof';
 
-export type Badge = 'verified' | 'mismatch' | 'leak' | 'no_figures' | 'unconfirmed';
+export type Badge = 'verified' | 'mismatch' | 'leak' | 'no_figures' | 'unconfirmed' | 'declared';
 export interface Checked { claim: ClaimValue; sentence: string; badge: Badge; found: number[]; bad: number[]; leaks: string[]; final: string }
 
 /** Pull every figure out of free text: "KES 42,500", "Ksh 42.5k", "42,500", "36%", "3 of 3 months". */
@@ -74,27 +74,40 @@ export function checkSentence(claim: ClaimValue, sentence: string, ids: string[]
     if (pct && claim.unit !== '%') return true;
     return !allowed.some((a) => close(n, a, claim.unit === 'KES' || a >= 1000 ? claim.rounding : 1));
   }).map((x) => x.n);
+  if (claim.declared) return { claim, sentence: s, badge: leaks.length ? 'leak' : 'declared', found: found.map((x) => x.n), bad, leaks, final: claim.display };
   const badge: Badge = leaks.length ? 'leak' : bad.length ? 'mismatch' : found.length ? 'verified' : 'no_figures';
   const final = badge === 'verified' || badge === 'no_figures' ? s || claim.display : claim.display;
   return { claim, sentence: s, badge, found: found.map((x) => x.n), bad, leaks, final };
 }
 
 /** Balance chain: each balance must equal the previous one ± amount − fee. Breaks mean missing or edited messages. */
-export function balanceChain(txns: Txn[]): { checked: number; breaks: { code: string; expected: number; got: number }[] } {
+export interface ChainBreak { code: string; expected: number; got: number; index: number; delta: number; actual: number }
+export function balanceChain(txns: Txn[]): { checked: number; breaks: ChainBreak[] } {
   const withBal = txns.filter((t) => t.balance != null);
-  const breaks: { code: string; expected: number; got: number }[] = [];
+  const breaks: ChainBreak[] = [];
   for (let i = 1; i < withBal.length; i++) {
     const p = withBal[i - 1], t = withBal[i];
-    const expected = Math.round((p.balance! + (t.direction === 'in' ? t.amount : -(t.amount + t.fee))) * 100) / 100;
-    if (Math.abs(expected - t.balance!) > 0.5) breaks.push({ code: t.code, expected, got: t.balance! });
+    const delta = Math.round((t.direction === 'in' ? t.amount : -(t.amount + t.fee)) * 100) / 100;
+    const expected = Math.round((p.balance! + delta) * 100) / 100;
+    if (Math.abs(expected - t.balance!) > 0.5) breaks.push({ code: t.code, expected, got: t.balance!, index: i, delta, actual: Math.round((t.balance! - p.balance!) * 100) / 100 });
   }
   return { checked: Math.max(0, withBal.length - 1), breaks };
+}
+
+/**
+ * Why a balance chain broke. An edit (a changed amount or balance) leaves one or two breaks; many breaks spread
+ * through a real statement mean the reader could not lay out some rows, which is our limit, not tampering.
+ * Count-based so the recipient's view (which sees only counts) reaches the same wording as the owner's.
+ */
+export function breakKind(breaks: number, checked: number): 'none' | 'edited' | 'unread' {
+  if (!breaks) return 'none';
+  return breaks >= 3 || (checked > 0 && breaks / checked > 0.05) ? 'unread' : 'edited';
 }
 
 /** A figure computed from rows where the balance chain breaks can't be trusted: downgrade it. */
 export function markUnconfirmed(list: Checked[], breaks: { code: string }[]): Checked[] {
   const bad = new Set(breaks.map((b) => b.code));
-  return list.map((c) => (c.claim.rows.some((r) => bad.has(r)) && c.badge !== 'leak' ? { ...c, badge: 'unconfirmed', final: c.claim.display } : c));
+  return list.map((c) => (c.claim.rows.some((r) => bad.has(r)) && c.badge !== 'leak' && c.badge !== 'declared' ? { ...c, badge: 'unconfirmed', final: c.claim.display } : c));
 }
 
 // ---- Proof object + hashing ----------------------------------------------------------
@@ -173,7 +186,7 @@ async function pipe(data: Uint8Array, t: CompressionStream | DecompressionStream
   for (const p of parts) { out.set(p, o); o += p.length; }
   return out;
 }
-const BADGES: Badge[] = ['verified', 'mismatch', 'leak', 'no_figures', 'unconfirmed'];
+const BADGES: Badge[] = ['verified', 'mismatch', 'leak', 'no_figures', 'unconfirmed', 'declared']; // append only: index is in old links
 
 export async function encodeCompact(proof: Proof, hash: string): Promise<string> {
   const c = {

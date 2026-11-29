@@ -1,7 +1,8 @@
 import { tagExtra, type Role } from './kinds';
 // Deterministic parsers for M-Pesa confirmation SMS and M-Pesa statement text.
 // Runs 100% in the browser; no AI, no network. The verifier trusts ONLY these rows.
-export type Kind = 'received' | 'sent' | 'paybill' | 'till' | 'withdraw' | 'deposit' | 'airtime' | 'reversal' | 'other';
+export type Kind = 'received' | 'business_in' | 'bank_in' | 'sent' | 'paybill' | 'till' | 'withdraw' | 'deposit' | 'airtime' | 'reversal'
+  | 'loan_in' | 'loan_repay' | 'savings_in' | 'savings_out' | 'charge' | 'other';
 
 export interface Txn {
   code: string;          // M-Pesa transaction code, e.g. SKL4ABCD12
@@ -132,71 +133,137 @@ export function sortTxns(a: Txn[]): Txn[] {
 /** Statements may list newest first. Reverse to chronological order before assigning input positions. */
 function chronological(rows: Txn[]): Txn[] {
   const dated = rows.filter((t) => t.date);
-  if (dated.length >= 2 && stamp(dated[0]) > stamp(dated[dated.length - 1])) rows = [...rows].reverse();
+  const first = dated.length ? stamp(dated[0]) : '', last = dated.length ? stamp(dated[dated.length - 1]) : '';
+  if (dated.length >= 2 && first > last) rows = [...rows].reverse();
+  else if (dated.length >= 2 && first === last) {
+    // Every row in the same second: let the balances decide which way the rows run.
+    const links = (r: Txn[]) => r.slice(1).filter((t, i) => r[i].balance != null && t.balance != null && Math.abs(r[i].balance! + (t.direction === 'in' ? t.amount : -(t.amount + t.fee)) - t.balance!) <= 0.5).length;
+    const rev = [...rows].reverse();
+    if (links(rev) >= links(rows)) rows = rev;
+  }
   rows.forEach((t, i) => (t.idx = i));
   return rows;
 }
 
 /*
- * M-Pesa full statement (PDF exported to text). Rows look like:
- *   SKA0A1B2C3 2026-11-01 09:05:12 Funds received from - 0712******78 JANE WANJIKU Completed 15,000.00 15,320.00
- *   SKA1B2C3D4 2026-11-03 18:42:10 Merchant Payment to 512233 - NAIVAS WESTLANDS Completed -450.00 8,210.50
- * Columns: Receipt No. | Completion Time | Details | Status | Paid In | Withdrawn | Balance.
- * PDF text extraction loses column positions, so direction comes from the sign, then the wording.
+ * M-Pesa full statement. Columns: Receipt No. | Completion Time | Details | Transaction Status | Paid In | Withdrawn | Balance.
+ * Two inputs:
+ *  1. canonical tab-separated rows from the PDF layout reader (statement.ts): the column tells the direction exactly;
+ *  2. pasted statement text (columns lost): Withdrawn amounts are printed negative ("-1,000.00"), so the sign tells it.
+ * The money's direction never comes from the wording; the wording only says what kind of movement it was.
  */
-const ROW = /\b([A-Z0-9]{10})\s+(\d{4}-\d{2}-\d{2})\s+(\d{2}):(\d{2})(?::(\d{2}))?\s+(.+?)\s+(Completed|Failed|Cancelled)\s+(-?[\d,]+\.\d{2})(?:\s+(-?[\d,]+\.\d{2}))?\s+(-?[\d,]+\.\d{2})(?=\s|$)/g;
-const num = (s: string) => Number(s.replace(/,/g, ''));
+const ROW = /\b([A-Z0-9]{10})\s+(\d{4}-\d{2}-\d{2})\s+(\d{2}):(\d{2})(?::(\d{2}))?\s+(.+?)\s+(Completed|Failed|Cancelled|Canceled|Reversed|Pending|Declined|Expired)\s+(-?[\d,]+\.\d{2})(?:\s+(-?[\d,]+\.\d{2}))?\s+(-?[\d,]+\.\d{2})(?=\s|$)/gi;
+const TSV = /^([A-Z0-9]{10})\t(\d{4}-\d{2}-\d{2}) (\d{2}):(\d{2})(?::(\d{2}))?\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)$/;
+const num = (s: string) => { const neg = /^-|^\(.*\)$/.test(s.trim()); const n = Number(s.replace(/[(),\s-]/g, '')); return neg ? -n : n; };
 
-function stmtKind(details: string): { kind: Kind; direction: 'in' | 'out'; party: string; account?: string; charge?: boolean } {
+const BANK = /\bbank\b|equity|\bkcb\b|co-?op(erative)?\b|ncba|absa|stanbic|\bdtb\b|diamond trust|i&m|family bank|standard chartered|sidian|kingdom bank|prime bank|gulf african|credit bank|faulu|kwft/i;
+const SAVINGS_PRODUCT = /m-?shwari|kcb m-?pesa|lock savings|ziidi|money market|\bmmf\b/i;
+
+/** What kind of movement a Details string describes, given the direction its column says. */
+export function classify(details: string, direction: 'in' | 'out'): { kind: Kind; party: string; account?: string } {
   const d = details.replace(/\s+/g, ' ').trim();
-  const after = (re: RegExp) => clean((d.split(re)[1] ?? '').replace(/^\s*-?\s*/, '').replace(/^\d{5,7}\s*-\s*/, '').replace(/^[\d*]{6,13}\s+/, '').replace(/\s+[\d*]{9,13}$/, ''));
-  if (/charge/i.test(d)) return { kind: 'other', direction: 'out', party: '', charge: true };
-  if (/reversal/i.test(d)) return { kind: 'reversal', direction: 'in', party: '' };
-  if (/funds received from|business payment from|received from/i.test(d)) return { kind: 'received', direction: 'in', party: after(/\bfrom\b/i) };
-  if (/deposit of funds/i.test(d)) return { kind: 'deposit', direction: 'in', party: after(/\bagent till\b/i) };
-  if (/withdrawal/i.test(d)) return { kind: 'withdraw', direction: 'out', party: after(/\bagent till\b/i) };
-  if (/airtime/i.test(d)) return { kind: 'airtime', direction: 'out', party: 'Airtime' };
-  if (/pay bill/i.test(d)) {
-    const m = d.match(/to\s+\d{5,7}\s*-\s*(.+?)\s+acc(?:ount|\.)\s*(.+)$/i);
-    return m ? { kind: 'paybill', direction: 'out', party: clean(m[1]), account: clean(m[2]) } : { kind: 'paybill', direction: 'out', party: after(/\bto\b/i) };
-  }
-  if (/merchant payment|buy goods/i.test(d)) return { kind: 'till', direction: 'out', party: after(/\bto\b/i) };
-  if (/customer transfer to|send money|transfer to/i.test(d)) return { kind: 'sent', direction: 'out', party: after(/\bto\b/i) };
-  return { kind: 'other', direction: 'out', party: '' };
+  const side = d.includes(' - ') ? d.slice(d.indexOf(' - ') + 3) : d.replace(/^.*?\b(?:to|from)\b\s*/i, '');
+  let party = side.replace(/\s+via API.*$/i, '').replace(/\.?\s*Original conversation ID.*$/i, '').replace(/^[\d*]{6,13}\s+/, '').replace(/^\d{4,7}\s*-\s*/, '');
+  let account: string | undefined;
+  const acc = party.match(/\s+Acc(?:ount)?\.?\s*(.+)$/i);
+  if (acc) { account = clean(acc[1]); party = party.slice(0, acc.index); }
+  party = clean(party.replace(/\s+[\d*]{9,13}$/, ''));
+  const k = (kind: Kind, p = party) => ({ kind, party: p, account });
+  if (/\bcharge\b/i.test(d)) return k('charge', '');
+  if (/\breversal\b|\breversed\b/i.test(d)) return k('reversal', '');
+  if (/overdraft of credit party|fuliza/i.test(d) && direction === 'in') return k('loan_in', 'Fuliza');
+  if (/od loan repayment|overdraft repayment|overdraw|loan repayment|repay/i.test(d) && direction === 'out') return k('loan_repay', /overdraw|\bod\b|fuliza/i.test(d) ? 'Fuliza' : party);
+  if (/loan/i.test(d) && direction === 'in' && SAVINGS_PRODUCT.test(d)) return k('loan_in', party);
+  if (SAVINGS_PRODUCT.test(d)) return k(direction === 'in' ? 'savings_in' : 'savings_out', d.match(SAVINGS_PRODUCT)![0]);
+  if (/deposit of funds at agent|agent deposit|cash deposit/i.test(d) && direction === 'in') return k('deposit');
+  if (/withdrawal|withdraw/i.test(d) && direction === 'out') return k('withdraw');
+  if (/airtime|bundle/i.test(d) && direction === 'out') return k('airtime', 'Airtime');
+  if (direction === 'in' && /business payment from|salary payment|b2c payment|promotion payment/i.test(d)) return k(BANK.test(party) ? 'bank_in' : /promotion payment/i.test(d) ? 'other' : 'business_in');
+  if (direction === 'in' && /funds received from|received from|transfer from/i.test(d)) return k(BANK.test(party) && !/\*{2,}|\d{6,}/.test(side) ? 'bank_in' : 'received');
+  if (direction === 'out' && /pay ?bill/i.test(d)) return k('paybill');
+  if (direction === 'out' && /merchant payment|buy goods|till|small business|pochi|micro sme/i.test(d)) return k('till');
+  if (direction === 'out' && /customer transfer|send money|transfer to|sent to/i.test(d)) return k('sent');
+  return k('other');
 }
 
-/** Parse statement text. Charge rows are folded into the fee of the transaction they follow. */
-export function parseStatement(text: string): Txn[] {
-  const flat = text.replace(/\s+/g, ' ');
-  const out: Txn[] = [];
-  const byCode = new Map<string, Txn>();
-  const charges: { code: string; amount: number; bal: number }[] = [];
-  for (const m of flat.matchAll(ROW)) {
+/** Counts from the last statement parse (no names, numbers or details): shown in the ?diag Statement check. */
+export interface ParseStats { rows: number; completed: number; skippedStatus: number; chargesFolded: number; chargesAlone: number; sharedReceipts: number; noBalance: number; source: 'columns' | 'text' | 'none' }
+export let lastParse: ParseStats = { rows: 0, completed: 0, skippedStatus: 0, chargesFolded: 0, chargesAlone: 0, sharedReceipts: 0, noBalance: 0, source: 'none' };
+
+interface RawRow { code: string; date: string; hh: string; mm: string; ss?: string; details: string; status: string; amount: number; balance: number; raw: string; pos: number }
+
+function rowsFrom(text: string): { rows: RawRow[]; source: ParseStats['source'] } {
+  const rows: RawRow[] = [];
+  const tsv = text.split('\n').map((l) => l.replace(/\r$/, '').match(TSV)).filter(Boolean) as RegExpMatchArray[];
+  if (tsv.length) {
+    tsv.forEach((m, pos) => {
+      const [raw, code, date, hh, mm, ss, details, status, paidIn, withdrawn, bal] = m;
+      const pin = paidIn.trim() ? Math.abs(num(paidIn)) : 0, wd = withdrawn.trim() ? Math.abs(num(withdrawn)) : 0;
+      const amount = pin > 0 ? pin : -wd;
+      rows.push({ code, date, hh, mm, ss, details, status, amount, balance: bal.trim() ? num(bal) : NaN, raw, pos });
+    });
+    return { rows, source: 'columns' };
+  }
+  let pos = 0;
+  for (const m of text.replace(/\s+/g, ' ').matchAll(ROW)) {
     const [raw, code, date, hh, mm, ss, details, status, a1, a2, bal] = m;
-    if (status !== 'Completed') continue;
-    const amounts = [a1, a2].filter(Boolean).map(num).filter((n) => n !== 0);
-    const signed = amounts[0] ?? 0;
-    const k = stmtKind(details);
-    let direction = k.direction;
-    if (signed < 0) direction = 'out';
-    else if (k.kind === 'other' && !k.charge && /received|deposit|reversal/i.test(details)) direction = 'in';
-    const amount = Math.abs(signed);
-    if (k.charge) {
-      // Charge rows carry the same receipt number as their transaction; fold them in after all rows are read,
-      // so the order of the statement (oldest or newest first) does not matter.
-      charges.push({ code, amount, bal: num(bal) });
-      continue;
-    }
-    if (byCode.has(code)) continue;
-    const t: Txn = { code, kind: k.kind, amount, direction, party: k.party, account: k.account, date, time: `${hh}:${mm}`, sec: ss ? Number(ss) : undefined, balance: num(bal), fee: 0, raw, source: 'statement' };
-    byCode.set(code, t);
+    // Two amounts: Paid In then Withdrawn (one is 0.00). One amount: Withdrawn is printed negative.
+    const a = a2 != null ? (num(a1) !== 0 ? Math.abs(num(a1)) : -Math.abs(num(a2))) : num(a1);
+    rows.push({ code, date, hh, mm, ss, details, status, amount: a, balance: num(bal), raw, pos: pos++ });
+  }
+  return { rows, source: rows.length ? 'text' : 'none' };
+}
+
+/** Parse statement text. Charge rows fold into the payment with the same receipt (as an SMS shows the fee). */
+export function parseStatement(text: string): Txn[] {
+  const { rows, source } = rowsFrom(text);
+  const st: ParseStats = { rows: rows.length, completed: 0, skippedStatus: 0, chargesFolded: 0, chargesAlone: 0, sharedReceipts: 0, noBalance: 0, source };
+  const out: Txn[] = [];
+  const charges: { r: RawRow; t: Txn }[] = [];
+  const byCode = new Map<string, Txn[]>();
+  for (const r of rows) {
+    if (!/^completed$/i.test(r.status)) { st.skippedStatus++; continue; }
+    st.completed++;
+    if (Number.isNaN(r.balance)) st.noBalance++;
+    const direction: 'in' | 'out' = r.amount > 0 ? 'in' : 'out';
+    const c = classify(r.details, direction);
+    const t: Txn = { code: r.code, kind: c.kind, amount: Math.abs(r.amount), direction, party: c.party, account: c.account, date: r.date, time: `${r.hh}:${r.mm}`,
+      sec: r.ss ? Number(r.ss) : undefined, balance: Number.isNaN(r.balance) ? undefined : r.balance, fee: 0, raw: r.raw, source: 'statement' };
+    (t as any).pos = r.pos;
+    if (c.kind === 'charge') { charges.push({ r, t }); continue; }
+    const list = byCode.get(r.code) ?? [];
+    if (list.length) st.sharedReceipts++;
+    list.push(t); byCode.set(r.code, list);
     out.push(t);
   }
-  for (const c of charges) {
-    const parent = byCode.get(c.code);
-    if (parent) { parent.fee += c.amount; parent.balance = c.bal; }
+  for (const { r, t } of charges) {
+    // Fold into the outgoing payment with the same receipt; the later of the two balances becomes the payment's.
+    const parent = (byCode.get(r.code) ?? []).filter((p) => p.direction === 'out').sort((a, b) => b.amount - a.amount)[0];
+    if (parent && parent.balance != null && t.balance != null) {
+      const chargeLast = Math.abs(parent.balance - t.amount - t.balance) <= 0.5;
+      const chargeFirst = Math.abs(t.balance - parent.amount - parent.balance) <= 0.5;
+      if (chargeLast || chargeFirst) {
+        parent.fee += t.amount;
+        if (chargeLast) parent.balance = t.balance;
+        st.chargesFolded++; continue;
+      }
+    }
+    st.chargesAlone++; out.push(t);
   }
+  lastParse = st;
+  // Statement order is the truth for ties: newest first on Safaricom statements, so reverse to chronological.
+  out.sort((a, b) => (a as any).pos - (b as any).pos);
   return sortTxns(chronological(out));
+}
+
+/** "Statement Period: 28 Jan 2026 - 28 Nov 2026" → ISO dates, when the header is present. */
+export function statementPeriod(text: string): { from: string; to: string } | undefined {
+  const m = text.match(/statement period\s*:?\s*(\d{1,2})\s+([A-Za-z]{3})[a-z]*\s+(\d{4})\s*-\s*(\d{1,2})\s+([A-Za-z]{3})[a-z]*\s+(\d{4})/i);
+  if (!m) return undefined;
+  const M = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  const iso = (d: string, mo: string, y: string) => `${y}-${String(M.indexOf(mo.toLowerCase()) + 1).padStart(2, '0')}-${d.padStart(2, '0')}`;
+  if (M.indexOf(m[2].toLowerCase()) < 0 || M.indexOf(m[5].toLowerCase()) < 0) return undefined;
+  return { from: iso(m[1], m[2], m[3]), to: iso(m[4], m[5], m[6]) };
 }
 
 /** Accept SMS, statement text, or both mixed; dedupe by transaction code (SMS wins: it carries the fee). */

@@ -1,13 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import { parseAll } from '../src/lib/parse';
 import { SAMPLE } from '../src/lib/sample';
-import { CLAIMS, PRESETS, computeAll } from '../src/lib/proof';
+import { CLAIMS, PRESETS, computeAll, compute, recurringRecipients } from '../src/lib/proof';
 import { InferenceMode } from 'firebase/ai';
 import { resolveMode } from '../src/lib/firebase';
 import { minimizeSelection, pickPayload, pickPrompt, scrubRequest, payloadHasNoFigures, coverPayload, coverPrompt, fillCover, coverHasOwnFigures, PERIOD_TOKEN, BULLETS_TOKEN, PROOF_TOKEN, routeFor, withTimeout, sourceOf, describeAIError, coverTemplate, STREAM_STALL_MS, placeBullets, coverBullets, coverWordingProblem, coverUsesAI, firstBudget, AI_TIMEOUT_MS, COLD_BUDGET_MS, DEVICE_FIRST_MS, DEVICE_CAP_MS, CLOUD_CAP_MS, budgetFor, drainStream, tidyCover, normalizeTokens, previewCover, type DiagCall, coverClaims, polishCover, coreFacts, withCore } from '../src/lib/ai';
 
 const txns = parseAll(SAMPLE);
-const facts = computeAll(CLAIMS.map((c) => c.id), { txns, rentKES: 18000 });
+const rentKey = recurringRecipients(txns, 18000).find((r) => r.party === 'SUNRISE HOMES')!.key;
+const facts = [...computeAll(CLAIMS.map((c) => c.id), { txns, rentKES: 18000, rentMode: 'mpesa', rentParties: [rentKey], incomeLabel: 'salary' }), compute('rent_declared', { txns, rentMode: 'third_party' })!];
 const landlordPreset = PRESETS.find((p) => p.id === 'landlord')!;
 
 describe('AI data minimization and payload scrubbing', () => {
@@ -15,9 +16,9 @@ describe('AI data minimization and payload scrubbing', () => {
     const dumped = facts.map((f) => ({ id: f.id, sentence: `Custom phrasing: ${f.display}` }));
     const res = minimizeSelection(dumped, landlordPreset.claims, '', facts, ['who you send money to']);
     const ids = res.claims.map((c) => c.id);
-    expect(ids).toEqual(['period', 'avg_income', 'income_months', 'rent_paid', 'rent_ratio']);
+    expect(ids).toEqual(['period', 'avg_income', 'income_months', 'rent_ratio', 'min_end_balance']);
     expect(res.claims[1].sentence).toContain('Custom phrasing:');
-    expect(res.withheld.some((w) => /loan repayments/i.test(w))).toBe(true);
+    expect(res.withheld.some((w) => /lowest monthly income/i.test(w))).toBe(true);
     expect(res.withheld.length).toBeLessThanOrEqual(6);
   });
 
@@ -487,7 +488,7 @@ describe('AI pick refines the preset, never thins it', () => {
     expect(r.added).toEqual([]);
   });
   it('core facts that are not available (e.g. no rent found) are not forced in', () => {
-    const r = withCore(['period'], landlord.claims, all.filter((id) => id !== 'rent_paid' && id !== 'rent_ratio'));
+    const r = withCore(['period'], landlord.claims, all.filter((id) => id !== 'min_end_balance' && id !== 'rent_ratio'));
     expect(r.ids).toEqual(['period', 'avg_income', 'income_months']);
   });
   it('"Someone else" has only the period as core', () => {

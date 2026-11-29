@@ -1,0 +1,15 @@
+{
+ "rows": 719,
+ "completed": 718,
+ "failed": 1,
+ "receipts": 501,
+ "charges": 137,
+ "fuliza_draws": 81,
+ "first_balance": 15100.0,
+ "last_balance": 61732.26,
+ "period": [
+  "2026-05-01",
+  "2026-10-31"
+ ],
+ "income_b2c": 312000.0
+}

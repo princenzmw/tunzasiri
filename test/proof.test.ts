@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { parseAll } from '../src/lib/parse';
 import { SAMPLE } from '../src/lib/sample';
-import { compute, computeAll, keptPrivate, rulesPick, PRESETS, CLAIMS } from '../src/lib/proof';
+import { compute, computeAll, keptPrivate, rulesPick, recurringRecipients, PRESETS, CLAIMS } from '../src/lib/proof';
 
 const txns = parseAll(SAMPLE);
 const ctx = { txns, rentKES: 18000 };
+const rentKey = 'paybill|SUNRISE HOMES|B4-RENT';
 
 describe('claims are computed from transactions only', () => {
   it('period and income', () => {
@@ -18,16 +19,26 @@ describe('claims are computed from transactions only', () => {
     expect(c.value).toBe(42500);
     expect(c.display).not.toMatch(/KIBO/);
   });
-  it('cash withdrawals and deposits at an agent are never counted as rent, even with rent words in the name', () => {
+  it('rent is never guessed: no rent fact until the user ticks a recipient', () => {
+    expect(compute('rent_paid', ctx)).toBeUndefined();
+    expect(compute('rent_paid', { ...ctx, rentMode: 'mpesa' })).toBeUndefined();
+    expect(compute('rent_paid', { ...ctx, rentMode: 'first_time', rentParties: [rentKey] })).toBeUndefined();
+  });
+  it('cash withdrawals and deposits at an agent are never offered as rent recipients, even with rent words in the name', () => {
     const base = txns.filter((t) => t.direction === 'out')[0];
     const mk = (kind: 'withdraw' | 'deposit', date: string, n: number) => ({ ...base, kind, code: 'ZZ' + n, party: 'KODI HOUSING AGENCY AGENT', date, amount: 15000, direction: 'out' as const });
     const noisy = [...txns, mk('withdraw', '2026-09-03', 1), mk('withdraw', '2026-10-03', 2), mk('deposit', '2026-11-03', 3)];
-    const c = compute('rent_paid', { txns: noisy, rentKES: 18000 })!;
+    expect(recurringRecipients(noisy).some((r) => /KODI/.test(r.party))).toBe(false);
+    const c = compute('rent_paid', { txns: noisy, rentMode: 'mpesa', rentParties: [rentKey] })!;
     expect(c).toMatchObject({ value: 3 });
-    expect(c.rows.some((r) => r.startsWith('ZZ'))).toBe(false); // none of the agent rows is used as evidence
+    expect(c.rows.some((r) => r.startsWith('ZZ'))).toBe(false);
   });
-  it('rent, ratio, loans, savings, balances', () => {
-    expect(compute('rent_paid', ctx)).toMatchObject({ value: 3, also: [3, 15000] });
+  it('rent to the recipient the user chose, ratio, loans, savings, balances', () => {
+    expect(recurringRecipients(txns, 18000)[0].party).toBe('SUNRISE HOMES');
+    const r = compute('rent_paid', { ...ctx, rentMode: 'mpesa', rentParties: [rentKey] })!;
+    expect(r).toMatchObject({ value: 3, also: [3, 15000] });
+    expect(r.display).toMatch(/chosen by me/);
+    expect(r.display).not.toMatch(/SUNRISE/);
     expect(compute('rent_ratio', ctx)!.value).toBe(37);
     expect(compute('rent_ratio', { txns })).toBeUndefined();
     expect(compute('loan_repayments', ctx)).toMatchObject({ value: 3, also: [3, 10500] });

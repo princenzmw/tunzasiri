@@ -83,7 +83,7 @@ describe('integrity downgrade', () => {
     const faked = parseAll(SAMPLE.replace('You have received Ksh42,500.00', 'You have received Ksh82,500.00'));
     const chain = balanceChain(faked);
     const inc = compute('avg_income', { txns: faked })!;
-    const rent = compute('rent_paid', { txns: faked })!;
+    const rent = compute('rent_paid', { txns: faked, rentMode: 'mpesa', rentParties: ['paybill|SUNRISE HOMES|B4-RENT'] })!;
     const [a, b] = markUnconfirmed([checkSentence(inc, '', ids), checkSentence(rent, '', ids)], chain.breaks);
     expect(a.badge).toBe('unconfirmed');
     expect(b.badge).not.toBe('unconfirmed');
