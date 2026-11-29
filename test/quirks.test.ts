@@ -18,7 +18,7 @@ function stmt(rows: R[], open = 500) {
 const SAL = 'Salary Payment from 300100 - EXAMPLE BANK LIMITED via API';
 
 describe('genuine-statement quirks (synthetic)', () => {
-  it('salary paid through a bank bulk-pay service is income; Offnet B2C is bank money; Pochi payments in are received', () => {
+  it('salary paid through a bank bulk-pay service is income; Offnet B2C is bank money; Pochi payments in are sales', () => {
     const t = parseStatement(stmt([
       ['2025-03-03 09:00:00', SAL, 30000],
       ['2025-03-05 10:00:00', 'Offnet B2C Transfer by EXAMPLE WALLET', 900],
@@ -28,7 +28,7 @@ describe('genuine-statement quirks (synthetic)', () => {
     const k = (s: string) => t.find((x) => x.amount === { sal: 30000, off: 900, pochi: 700, promo: 400 }[s])!.kind;
     expect(k('sal')).toBe('business_in');
     expect(k('off')).toBe('bank_in');
-    expect(k('pochi')).toBe('received');
+    expect(k('pochi')).toBe('business_in'); // Pochi sales: income only if they recur
     expect(k('promo')).toBe('other');
   });
 

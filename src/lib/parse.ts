@@ -1,4 +1,5 @@
 import { tagExtra, type Role } from './kinds';
+import { classifyService, refineB2C, refinePayout, categoryOf, SMS_SERVICES, BANK, type Category, type SpendType, type Classified } from './services';
 // Deterministic parsers for M-Pesa confirmation SMS and M-Pesa statement text.
 // Runs 100% in the browser; no AI, no network. The verifier trusts ONLY these rows.
 export type Kind = 'received' | 'business_in' | 'bank_in' | 'sent' | 'paybill' | 'till' | 'withdraw' | 'deposit' | 'airtime' | 'reversal'
@@ -20,6 +21,9 @@ export interface Txn {
   sec?: number;          // seconds, when the source has them (statement rows)
   idx?: number;          // position in chronological input order, used as a stable tie-break
   tag?: Role;            // role from a confirmed extra product row (see kinds.ts)
+  cat?: Category;        // what the money is (services.ts)
+  svc?: string;          // which M-Pesa service row it is (services.ts id)
+  spend?: SpendType;     // spending type, for outgoing spending
 }
 
 const money = (s: string | undefined): number =>
@@ -57,6 +61,23 @@ export function parseMessage(raw: string): Txn | null {
   const fee = money(text.match(new RegExp(String.raw`(?:Transaction cost|cost),?\s+${AMT}`, 'i'))?.[1]);
   const base = { code, raw, balance, fee, ...t };
 
+  let m: RegExpMatchArray | null;
+  for (const sv of SMS_SERVICES) {
+    if ((m = text.match(sv.re))) {
+      const amt = money(m.slice(1).find((x) => x != null));
+      return { ...base, kind: sv.kind, cat: sv.cat, svc: sv.id, amount: amt, direction: sv.dir, party: sv.party };
+    }
+  }
+  const t0 = parseGeneric(text, base);
+  if (!t0) return null;
+  const c: Classified = { kind: t0.kind, cat: categoryOf(t0), svc: 'sms_' + t0.kind };
+  const r = t0.direction === 'in' && ['business_in', 'bank_in'].includes(t0.kind) ? refineB2C(t0.party, { ...c, kind: 'business_in', cat: 'income' })
+    : t0.direction === 'out' && ['paybill', 'till'].includes(t0.kind) ? refinePayout(t0.party, t0.account, { ...c, cat: 'spend', spend: t0.kind === 'till' ? 'till' : 'paybill' })
+    : t0.kind === 'sent' ? { ...c, spend: 'send_money' as SpendType } : t0.kind === 'withdraw' ? { ...c, spend: 'cash' as SpendType } : t0.kind === 'airtime' ? { ...c, spend: 'airtime' as SpendType } : c;
+  return { ...t0, kind: r.kind, cat: r.cat, svc: r.svc, spend: r.spend };
+}
+
+function parseGeneric(text: string, base: { code: string; raw: string; balance?: number; fee: number; date?: string; time?: string }): Txn | null {
   let m: RegExpMatchArray | null;
   if (/reversal|reversed/i.test(text)) {
     m = text.match(new RegExp(AMT, 'i'));
@@ -159,40 +180,20 @@ const ROW = /\b([A-Z0-9]{10})\s+(\d{4}-\d{2}-\d{2})\s+(\d{2}):(\d{2})(?::(\d{2})
 const TSV = /^([A-Z0-9]{10})\t(\d{4}-\d{2}-\d{2}) (\d{2}):(\d{2})(?::(\d{2}))?\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)$/;
 const num = (s: string) => { const neg = /^-|^\(.*\)$/.test(s.trim()); const n = Number(s.replace(/[(),\s-]/g, '')); return neg ? -n : n; };
 
-const BANK = /\bbank\b|equity|\bkcb\b|co-?op(erative)?\b|ncba|absa|stanbic|\bdtb\b|diamond trust|i&m|family bank|standard chartered|sidian|kingdom bank|prime bank|gulf african|credit bank|faulu|kwft/i;
-const SAVINGS_PRODUCT = /m-?shwari|kcb m-?pesa|lock savings|ziidi|money market|\bmmf\b/i;
 
 /** What kind of movement a Details string describes, given the direction its column says. */
-export function classify(details: string, direction: 'in' | 'out'): { kind: Kind; party: string; account?: string } {
+export function classify(details: string, direction: 'in' | 'out'): { kind: Kind; party: string; account?: string; cat: Category; svc: string; spend?: SpendType } {
   const d = details.replace(/\s+/g, ' ').trim();
-  const side = d.includes(' - ') ? d.slice(d.indexOf(' - ') + 3) : d.replace(/^.*?\b(?:to|from)\b\s*/i, '');
+  const side = d.includes(' - ') ? d.slice(d.indexOf(' - ') + 3) : d.replace(/^.*?\b(?:to|from|by)\b\s*/i, '');
   let party = side.replace(/\s+via API.*$/i, '').replace(/\.?\s*Original conversation ID.*$/i, '').replace(/^[\d*]{6,13}\s+/, '').replace(/^\d{4,7}\s*-\s*/, '');
   let account: string | undefined;
   const acc = party.match(/\s+Acc(?:ount)?\.?\s*(.+)$/i);
   if (acc) { account = clean(acc[1]); party = party.slice(0, acc.index); }
   party = clean(party.replace(/\s+[\d*]{9,13}$/, ''));
-  const k = (kind: Kind, p = party) => ({ kind, party: p, account });
-  if (/\bcharge\b/i.test(d)) return k('charge', '');
-  if (/\breversal\b|\breversed\b/i.test(d)) return k('reversal', '');
-  if (/overdraft of credit party|fuliza/i.test(d) && direction === 'in') return k('loan_in', 'Fuliza');
-  if (/od loan repayment|overdraft repayment|overdraw|loan repayment|repay/i.test(d) && direction === 'out') return k('loan_repay', /overdraw|\bod\b|fuliza/i.test(d) ? 'Fuliza' : party);
-  if (/loan/i.test(d) && direction === 'in' && SAVINGS_PRODUCT.test(d)) return k('loan_in', party);
-  if (SAVINGS_PRODUCT.test(d)) return k(direction === 'in' ? 'savings_in' : 'savings_out', d.match(SAVINGS_PRODUCT)![0]);
-  if (/deposit of funds at agent|agent deposit|cash deposit/i.test(d) && direction === 'in') return k('deposit');
-  if (/withdrawal|withdraw/i.test(d) && direction === 'out') return k('withdraw');
-  if (/airtime|bundle/i.test(d) && direction === 'out') return k('airtime', 'Airtime');
-  // Salary is income even when an employer or sponsor pays it through a bank's bulk-pay service ("Salary Payment from 123 - X BANK").
-  if (direction === 'in' && /salary payment/i.test(d)) return k('business_in');
-  if (direction === 'in' && /business payment from|b2c payment|promotion payment/i.test(d)) return k(BANK.test(party) ? 'bank_in' : /promotion payment/i.test(d) ? 'other' : 'business_in');
-  // Money in from another bank or network wallet (Offnet B2C) is a transfer in, often the user's own: opt-in like bank money.
-  if (direction === 'in' && /offnet b2c/i.test(d)) return k('bank_in');
-  // A customer paying the user's Pochi la Biashara / small-business number.
-  if (direction === 'in' && /small business payment|pochi/i.test(d)) return k('received');
-  if (direction === 'in' && /funds received from|received from|transfer from/i.test(d)) return k(BANK.test(party) && !/\*{2,}|\d{6,}/.test(side) ? 'bank_in' : 'received');
-  if (direction === 'out' && /pay ?bill/i.test(d)) return k('paybill');
-  if (direction === 'out' && /merchant payment|buy goods|till|small business|pochi|micro sme/i.test(d)) return k('till');
-  if (direction === 'out' && /customer transfer|send money|transfer to|sent to/i.test(d)) return k('sent');
-  return k('other');
+  // Every Safaricom service is mapped in services.ts (ordered table + payer/payee refinement).
+  const c = classifyService(d, direction, party, account);
+  const fixed = c.party ?? (['charge', 'reversal'].includes(c.kind) ? '' : undefined);
+  return { kind: c.kind, party: fixed ?? party, account, cat: c.cat, svc: c.svc, spend: c.spend };
 }
 
 /** Counts from the last statement parse (no names, numbers or details): shown in the ?diag Statement check. */
@@ -236,7 +237,7 @@ export function parseStatement(text: string): Txn[] {
     if (Number.isNaN(r.balance)) st.noBalance++;
     const direction: 'in' | 'out' = r.amount > 0 ? 'in' : 'out';
     const c = classify(r.details, direction);
-    const t: Txn = { code: r.code, kind: c.kind, amount: Math.abs(r.amount), direction, party: c.party, account: c.account, date: r.date, time: `${r.hh}:${r.mm}`,
+    const t: Txn = { code: r.code, kind: c.kind, cat: c.cat, svc: c.svc, spend: c.spend, amount: Math.abs(r.amount), direction, party: c.party, account: c.account, date: r.date, time: `${r.hh}:${r.mm}`,
       sec: r.ss ? Number(r.ss) : undefined, balance: Number.isNaN(r.balance) ? undefined : r.balance, fee: 0, raw: r.raw, source: 'statement' };
     (t as any).pos = r.pos;
     if (c.kind === 'charge') { charges.push({ r, t }); continue; }
