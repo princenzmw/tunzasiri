@@ -23,8 +23,8 @@ export interface Ctx {
   rentMode?: RentMode; rentParties?: string[];
   /** Declared by the user (not computed): what their main income is. */
   incomeLabel?: IncomeLabel;
-  /** Optional: count cash deposits at agents / transfers from banks as income (off by default). */
-  countDeposits?: boolean; countBank?: boolean;
+  /** Optional: count cash deposits at agents / transfers from banks / money from people as income (off by default). */
+  countDeposits?: boolean; countBank?: boolean; countPeople?: boolean;
 }
 export interface ClaimValue {
   id: ClaimId;
@@ -43,7 +43,7 @@ export interface ClaimValue {
 export interface ClaimDef { id: ClaimId; label: string; describe: string; needs?: 'rentKES' | 'rentChoice' | 'declared'; userConfirmed?: boolean }
 export const CLAIMS: ClaimDef[] = [
   { id: 'period', label: 'Statement period', describe: 'which months the evidence covers' },
-  { id: 'avg_income', label: 'Average monthly income', describe: 'average money received per full month (people, employers, sponsors)' },
+  { id: 'avg_income', label: 'Average monthly income', describe: 'average core income per full month (salary, stipend, sponsor, employer and business payments)' },
   { id: 'min_income', label: 'Lowest monthly income', describe: 'income in the weakest full month' },
   { id: 'income_months', label: 'Steady income months', describe: 'full months with income of at least 60% of the usual month' },
   { id: 'regular_payer', label: 'Regular income source', describe: 'one sender (name withheld) who paid in most months, e.g. a salary or stipend' },
@@ -56,7 +56,7 @@ export const CLAIMS: ClaimDef[] = [
   { id: 'lowest_balance', label: 'Lowest balance', describe: 'the lowest balance at any moment in the period' },
   { id: 'loan_repayments', label: 'Loan repayments', describe: 'Fuliza, M-Shwari, KCB M-Pesa or other loan repayments, or none found' },
   { id: 'savings', label: 'Regular savings', describe: 'average moved per month into savings (M-Shwari, SACCO, Lock Savings)' },
-  { id: 'net_flow', label: 'Average monthly surplus', describe: 'income minus spending per full month (own transfers and loans left out)' },
+  { id: 'net_flow', label: 'Average monthly surplus', describe: 'all money in minus all money out per full month (loans, own savings moves and reversals left out)' },
 ];
 export const USER_CONFIRMED = new Set(CLAIMS.filter((c) => c.userConfirmed).map((c) => c.id));
 
@@ -108,13 +108,25 @@ const monthName = (ym: string) => `${MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.sl
 const MONTHS_SW = ['Jan', 'Feb', 'Mac', 'Apr', 'Mei', 'Jun', 'Jul', 'Ago', 'Sep', 'Okt', 'Nov', 'Des'];
 const monthNameSw = (ym: string) => `${MONTHS_SW[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
 
-/** Genuine income: money from people, employers and sponsors. Never Fuliza, own savings, reversals or (by default) cash deposits. */
+/**
+ * Core income: salary, stipend, employer, sponsor and other business (B2C) payments. Money from people is opt-in and,
+ * when counted, only as net person-to-person inflow (see peopleNet). Never Fuliza, own savings, reversals, or (by default)
+ * cash deposits and bank transfers.
+ */
 export function isIncome(t: Txn, ctx?: Pick<Ctx, 'countDeposits' | 'countBank'>): boolean {
   if (t.direction !== 'in') return false;
-  if (t.kind === 'received' || t.kind === 'business_in') return !t.tag || t.tag === 'income';
+  if (t.kind === 'business_in') return !t.tag || t.tag === 'income';
+  if (t.kind === 'received') return t.tag === 'income';
   if (t.kind === 'deposit') return !!ctx?.countDeposits;
   if (t.kind === 'bank_in') return !!ctx?.countBank;
   return false;
+}
+/** Money from people (received) and to people (sent): netted per month when the user opts in. */
+const isFromPerson = (t: Txn) => t.direction === 'in' && t.kind === 'received' && !t.tag;
+const isToPerson = (t: Txn) => t.direction === 'out' && t.kind === 'sent' && !t.tag;
+/** Real money in for the surplus: everything except loans, own savings moves and reversals. */
+export function isInflow(t: Txn): boolean {
+  return t.direction === 'in' && !['loan_in', 'savings_in', 'reversal'].includes(t.kind) && t.tag !== 'savings' && t.tag !== 'loan';
 }
 /** Spending: money that left for good. Own savings moves, loan movements and reversals are not spending. */
 export function isSpending(t: Txn): boolean {
@@ -157,9 +169,10 @@ export const partyKey = (t: Txn) => `${t.kind === 'paybill' ? 'paybill' : t.kind
 
 const rentLike = (r: { kind: string; count: number; months: number }) => (r.count <= r.months * 1.5 ? 2 : 0) + (r.kind !== 'till' ? 1 : 0);
 /** Recurring outgoing recipients (2+ months), most regular first: the candidates the user may confirm as rent. */
-export function recurringRecipients(txns: Txn[], rentKES?: number) {
+export function recurringRecipients(txns: Txn[], rentKES?: number, onlyMonths?: string[]) {
   const by = new Map<string, Txn[]>();
-  for (const t of txns) if (t.direction === 'out' && ['sent', 'paybill', 'till'].includes(t.kind) && t.party) by.set(partyKey(t), [...(by.get(partyKey(t)) ?? []), t]);
+  // onlyMonths: the full months, so "6 of 10 months" in the list matches the rent fact (partial edge months left out).
+  for (const t of txns) if (t.direction === 'out' && ['sent', 'paybill', 'till'].includes(t.kind) && t.party && (!onlyMonths || onlyMonths.includes(monthOf(t)))) by.set(partyKey(t), [...(by.get(partyKey(t)) ?? []), t]);
   return [...by].map(([key, ts]) => {
     const perM = new Map<string, number>();
     for (const t of ts) perM.set(monthOf(t), (perM.get(monthOf(t)) ?? 0) + t.amount);
@@ -171,13 +184,33 @@ export function recurringRecipients(txns: Txn[], rentKES?: number) {
     .slice(0, 8);
 }
 
-/** Senders of income grouped (for the regular-source fact). */
-function incomeBySender(txns: Txn[], ms: string[], ctx: Ctx, all: string[]) {
-  const by = new Map<string, Txn[]>();
+/**
+ * Income per pay month: core income, plus (only when the user opts in) money from people counted NET of money sent
+ * to people that month, floored at 0, so money that passes straight through can't inflate income.
+ */
+function incomePerMonth(txns: Txn[], ms: string[], all: string[], ctx: Ctx) {
   const pm = (t: Txn) => payMonthOf(t, all);
-  for (const t of txns) if (ms.includes(pm(t)) && isIncome(t, ctx) && t.party) { const k = t.party.toUpperCase(); by.set(k, [...(by.get(k) ?? []), t]); }
-  return [...by.values()].map((ts) => ({ ts, m: new Set(ts.map(pm)).size, total: ts.reduce((s, t) => s + t.amount, 0) }))
-    .sort((a, b) => b.m - a.m || b.total - a.total);
+  const core = perMonth(txns, ms, (t) => isIncome(t, ctx), undefined, pm);
+  if (!ctx.countPeople) return core;
+  const got = perMonth(txns, ms, isFromPerson, undefined, pm), gave = perMonth(txns, ms, isToPerson, undefined, pm);
+  const net = got.totals.map((x, i) => Math.max(0, x - gave.totals[i]));
+  return { totals: core.totals.map((x, i) => x + net[i]), rows: [...core.rows, ...(net.some((x) => x > 0) ? [...got.rows, ...gave.rows] : [])] };
+}
+
+/** Senders of income grouped (for the regular-source fact). A person counts only when opted in, net of money sent back to them. */
+function incomeBySender(txns: Txn[], ms: string[], ctx: Ctx, all: string[]) {
+  const pm = (t: Txn) => payMonthOf(t, all);
+  const by = new Map<string, Txn[]>();
+  for (const t of txns) if (ms.includes(pm(t)) && t.party && (isIncome(t, ctx) || (ctx.countPeople && isFromPerson(t)))) { const k = t.party.toUpperCase(); by.set(k, [...(by.get(k) ?? []), t]); }
+  return [...by].map(([k, ts]) => {
+    if (!ts.some(isFromPerson)) return { ts, m: new Set(ts.map(pm)).size, total: ts.reduce((s, t) => s + t.amount, 0) };
+    const back = txns.filter((t) => isToPerson(t) && (t.party || '').toUpperCase() === k && ms.includes(pm(t)));
+    const per = new Map<string, number>();
+    for (const t of ts) per.set(pm(t), (per.get(pm(t)) ?? 0) + t.amount);
+    for (const t of back) per.set(pm(t), (per.get(pm(t)) ?? 0) - t.amount);
+    const pos = [...per.values()].filter((x) => x > 0);
+    return { ts: [...ts, ...back], m: pos.length, total: pos.reduce((a, b) => a + b, 0) };
+  }).filter((x) => x.m > 0).sort((a, b) => b.m - a.m || b.total - a.total);
 }
 
 /** Money in − money out across the statement must equal the balance change; if not, a surplus can't be trusted. */
@@ -207,7 +240,7 @@ export function compute(id: ClaimId, ctx: Ctx): ClaimValue | undefined {
   if (!n) return undefined;
   const label = CLAIMS.find((c) => c.id === id)!.label;
   const base = { id, label, rounding: 100 } as const;
-  const inc = perMonth(txns, ms, (t) => isIncome(t, ctx), undefined, (t) => payMonthOf(t, fm.all));
+  const inc = incomePerMonth(txns, ms, fm.all, ctx);
   const avgInc = roundTo(avg(inc.totals), 100);
   const over = `${n} ${fm.partial.length ? 'full ' : ''}month${n > 1 ? 's' : ''}`;
   const overSw = `miezi ${n}${fm.partial.length ? ' kamili' : ''}`;
@@ -300,13 +333,16 @@ export function compute(id: ClaimId, ctx: Ctx): ClaimValue | undefined {
       return { ...base, value: v, unit: 'KES', also: [n, r.totals.filter((x) => x > 0).length], rows: r.rows, display: `About ${kes(v)} saved per month (M-Shwari / SACCO / savings)`, displaySw: `Takriban ${kes(v)} huwekwa akiba kwa mwezi (M-Shwari / SACCO / akiba)` };
     }
     case 'net_flow': {
-      if (!inc.rows.length || !reconciles(txns)) return undefined;
+      // Surplus uses ALL real money in and out (people, deposits and bank money too), so pass-through nets to zero.
+      if (!reconciles(txns)) return undefined;
+      const inn = perMonth(txns, ms, isInflow);
+      if (!inn.rows.length) return undefined;
       const out = perMonth(txns, ms, isSpending, (t) => t.amount + t.fee);
-      const v = roundTo(avg(inc.totals.map((x, i) => x - out.totals[i])), 100);
-      // Sanity: a monthly surplus can never be larger than income, nor a deficit larger than spending.
-      if (v > avg(inc.totals) + 1 || -v > avg(out.totals) + 1) return undefined;
-      return { ...base, value: v, unit: 'KES', also: [n, Math.abs(v)], rows: [...inc.rows, ...out.rows], display: v >= 0 ? `Income exceeded spending by about ${kes(v)} per month` : `Spending exceeded income by about ${kes(-v)} per month`,
-        displaySw: v >= 0 ? `Kipato kilizidi matumizi kwa takriban ${kes(v)} kwa mwezi` : `Matumizi yalizidi kipato kwa takriban ${kes(-v)} kwa mwezi` };
+      const v = roundTo(avg(inn.totals.map((x, i) => x - out.totals[i])), 100);
+      // Sanity: a monthly surplus can never be larger than money in, nor a deficit larger than money out.
+      if (v > avg(inn.totals) + 1 || -v > avg(out.totals) + 1) return undefined;
+      return { ...base, value: v, unit: 'KES', also: [n, Math.abs(v)], rows: [...inn.rows, ...out.rows], display: v >= 0 ? `All money in exceeded all money out by about ${kes(v)} per month` : `All money out exceeded all money in by about ${kes(-v)} per month`,
+        displaySw: v >= 0 ? `Pesa zote zilizoingia zilizidi zilizotoka kwa takriban ${kes(v)} kwa mwezi` : `Pesa zote zilizotoka zilizidi zilizoingia kwa takriban ${kes(-v)} kwa mwezi` };
     }
   }
 }

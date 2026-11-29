@@ -66,3 +66,48 @@ describe('genuine-statement quirks (synthetic)', () => {
     expect(compute('min_income', ctx)!.value).toBe(30000); // 30,050 floors to 30,000, never up to 30,100
   });
 });
+
+describe('income definition: core income by default, money from people opt-in and net (synthetic)', () => {
+  // Three full months: sponsor stipend 20,000 on the 3rd; a friend sends 30,000 and 28,000 goes straight back out.
+  const rows: R[] = [];
+  for (const m of ['03', '04', '05']) {
+    rows.push([`2025-${m}-03 09:00:00`, 'Business Payment from 300300 - EXAMPLE SCHOLARS FUND via API', 20000]);
+    rows.push([`2025-${m}-10 09:00:00`, 'Funds received from - 0700***444 PAT TESTER', 30000]);
+    rows.push([`2025-${m}-10 18:00:00`, 'Customer Transfer to - 0700***444 PAT TESTER', -28000]);
+    rows.push([`2025-${m}-15 12:00:00`, 'Merchant Payment to 400100 - EXAMPLE SHOP', -15000]);
+  }
+  const txns = parseStatement(stmt(rows, 2000));
+  const ctx = { txns, from: '2025-03-01', to: '2025-05-31', rentKES: 10000 };
+
+  it('average income defaults to core (sponsor) income; pass-through money from people does not count', () => {
+    expect(compute('avg_income', ctx)!.value).toBe(20000);
+    expect(compute('rent_ratio', ctx)!.value).toBe(50);
+    expect(compute('regular_payer', ctx)!.value).toBe(20000);
+  });
+  it('opted in, money from people counts only net of money sent to people, floored at 0', () => {
+    expect(compute('avg_income', { ...ctx, countPeople: true })!.value).toBe(22000); // 20,000 + (30,000 − 28,000)
+    const out = parseStatement(stmt([
+      ['2025-03-03 09:00:00', 'Business Payment from 300300 - EXAMPLE SCHOLARS FUND via API', 20000],
+      ['2025-03-10 09:00:00', 'Funds received from - 0700***444 PAT TESTER', 1000],
+      ['2025-03-11 09:00:00', 'Customer Transfer to - 0700***555 SAM TESTER', -9000],
+    ], 2000));
+    expect(compute('avg_income', { txns: out, countPeople: true })!.value).toBe(20000); // sent more than received: adds 0, never subtracts
+  });
+  it('surplus uses all real money in and out, labelled as such', () => {
+    const s = compute('net_flow', ctx)!; // in 50,000 − out (28,000 + fees + 15,000) per month
+    expect(s.value).toBeGreaterThan(6000); expect(s.value).toBeLessThan(7100);
+    expect(s.display).toMatch(/^All money in exceeded all money out by about KES/);
+  });
+  it('the M-Pesa recipient list counts full months only, like the rent fact', async () => {
+    const { recurringRecipients } = await import('../src/lib/proof');
+    const r = recurringRecipients(txns, 10000, ['2025-03', '2025-04']).find((x) => x.kind === 'till')!;
+    expect(r.months).toBe(2);
+  });
+  it('SMS: a transfer from a phone number is a person; a named organisation is core income', async () => {
+    const { parseMessage: parseSms } = await import('../src/lib/parse');
+    const p = parseSms('QZX0000001 Confirmed.You have received Ksh1,000.00 from PAT TESTER 0700000444 on 3/3/25 at 9:00 AM  New M-PESA balance is Ksh3,000.00.');
+    const b = parseSms('QZX0000002 Confirmed.You have received Ksh20,000.00 from EXAMPLE SCHOLARS FUND on 3/3/25 at 9:00 AM  New M-PESA balance is Ksh23,000.00.');
+    expect(p?.kind).toBe('received');
+    expect(b?.kind).toBe('business_in');
+  });
+});

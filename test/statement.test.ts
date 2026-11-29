@@ -106,7 +106,7 @@ describe('income and surplus count genuine money only', () => {
   it('student: B2C meal allowance + stipend and family sends; Fuliza, M-Shwari, reversals and deposits are not income', () => {
     const ctx = ctxOf('student');
     const inc = ctx.txns.filter((t) => isIncome(t));
-    expect(new Set(inc.map((t) => t.kind))).toEqual(new Set(['received', 'business_in']));
+    expect(new Set(inc.map((t) => t.kind))).toEqual(new Set(['business_in'])); // money from people is opt-in
     const fm = fullMonths(ctx.txns, ctx.from, ctx.to);
     expect(fm.partial).toEqual(['2026-01']); // 28–31 Jan is an edge month, not a KES 0 month
     expect(fm.full.length).toBe(10);

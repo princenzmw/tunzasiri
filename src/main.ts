@@ -426,8 +426,9 @@ function renderRentPick() {
   if (rentMode !== 'mpesa') return;
   const t = parseAny($<HTMLTextAreaElement>('#sms').value.slice(0, MAX_INPUT));
   if (!t.length) { box.innerHTML = `<p class="hint">${icon('info')} Add your statement in step 2. The people and Pay Bills you pay every month will appear here to tick.</p>`; return; }
-  const total = fullMonths(t, statementPeriod($<HTMLTextAreaElement>('#sms').value)?.from, statementPeriod($<HTMLTextAreaElement>('#sms').value)?.to).all.length;
-  const list = recurringRecipients(t, num('#rent')).slice(0, 6);
+  const per = statementPeriod($<HTMLTextAreaElement>('#sms').value);
+  const full = fullMonths(t, per?.from, per?.to).full, total = full.length;
+  const list = recurringRecipients(t, num('#rent'), full).slice(0, 6);
   const valid = new Set(list.map((r) => r.key));
   rentParties = new Set([...rentParties].filter((k) => valid.has(k)));
   const kind = (k: string) => (k === 'paybill' ? 'Pay Bill' : k === 'till' ? 'Till' : 'Person');
@@ -441,12 +442,14 @@ function renderRentPick() {
 /** Cash deposits and transfers from banks are not counted as income unless the user says so. */
 function renderIncOpts(t: Txn[]) {
   const dep = t.filter((x) => x.kind === 'deposit').length, bank = t.filter((x) => x.kind === 'bank_in').length;
+  const ppl = t.filter((x) => x.kind === 'received' && x.direction === 'in' && !x.tag).length;
   const box = $('#incOpts');
-  const was = { d: !!document.querySelector<HTMLInputElement>('#countDep')?.checked, b: !!document.querySelector<HTMLInputElement>('#countBank')?.checked };
-  box.hidden = !dep && !bank;
-  box.innerHTML = `${dep ? `<label class="pick sm"><input type="checkbox" id="countDep" ${was.d ? 'checked' : ''} /><span class="box" aria-hidden="true"></span><span>Count my ${dep} cash deposit${dep > 1 ? 's' : ''} at agents as income</span></label>` : ''}
+  const was = { d: !!document.querySelector<HTMLInputElement>('#countDep')?.checked, b: !!document.querySelector<HTMLInputElement>('#countBank')?.checked, p: !!document.querySelector<HTMLInputElement>('#countPeople')?.checked };
+  box.hidden = !dep && !bank && !ppl;
+  box.innerHTML = `${ppl ? `<label class="pick sm"><input type="checkbox" id="countPeople" ${was.p ? 'checked' : ''} /><span class="box" aria-hidden="true"></span><span>Count money received from people (${ppl} transfer${ppl > 1 ? 's' : ''}), net of what I sent to people</span></label><small class="fine">Off by default: money from friends and family often passes straight through.</small>` : ''}
+    ${dep ? `<label class="pick sm"><input type="checkbox" id="countDep" ${was.d ? 'checked' : ''} /><span class="box" aria-hidden="true"></span><span>Count my ${dep} cash deposit${dep > 1 ? 's' : ''} at agents as income</span></label>` : ''}
     ${bank ? `<label class="pick sm"><input type="checkbox" id="countBank" ${was.b ? 'checked' : ''} /><span class="box" aria-hidden="true"></span><span>Count ${bank} transfer${bank > 1 ? 's' : ''} from banks as income</span></label>` : ''}
-    <small class="fine">Off by default: these are often your own money moving. Fuliza, M-Shwari and reversals never count as income.</small>`;
+    <small class="fine">${dep || bank ? 'Deposits and bank transfers are off by default: they are often your own money moving. ' : ''}Fuliza, M-Shwari and reversals never count as income.</small>`;
   box.querySelectorAll<HTMLInputElement>('input').forEach((cb) => (cb.onchange = rebuildIfShown));
 }
 
@@ -510,6 +513,7 @@ async function build(quiet = false) {
     rentMode: requester === 'landlord' ? rentMode : undefined, rentParties: [...rentParties],
     incomeLabel: requester === 'custom' ? undefined : ($<HTMLSelectElement>('#incomeLabel').value as IncomeLabel) || undefined,
     countDeposits: !!document.querySelector<HTMLInputElement>('#countDep')?.checked, countBank: !!document.querySelector<HTMLInputElement>('#countBank')?.checked,
+    countPeople: !!document.querySelector<HTMLInputElement>('#countPeople')?.checked,
   };
   const req = $<HTMLInputElement>('#req').value.trim();
   all = computeAll(CLAIMS.map((c) => c.id), ctx);

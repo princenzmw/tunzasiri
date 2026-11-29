@@ -63,7 +63,10 @@ export function parseMessage(raw: string): Txn | null {
     return { ...base, kind: 'reversal', amount: money(m?.[1]), direction: 'in', party: '' };
   }
   if ((m = text.match(new RegExp(String.raw`You have received\s+${AMT}\s+from\s+(.+?)\s+${DATE}`, 'i')))) {
-    return { ...base, kind: 'received', amount: money(m[1]), direction: 'in', party: clean(m[2].replace(/\s+\d{9,12}$|\s+0\d{9}$/, '')) };
+    // A person's transfer SMS ends with their phone number; salary, stipend and other B2C payments come from a named organisation.
+    const person = /(?:\s|^)(?:\+?254|0)?[17]\d{2}[\d*]{3,6}\d{2,3}$/.test(m[2].trim());
+    const party = clean(m[2].replace(/\s+\d{9,12}$|\s+0\d{9}$/, ''));
+    return { ...base, kind: person ? 'received' : BANK.test(party) ? 'bank_in' : 'business_in', amount: money(m[1]), direction: 'in', party };
   }
   if ((m = text.match(new RegExp(String.raw`${AMT}\s+sent to\s+(.+?)\s+for account\s+(.+?)\s+${DATE}`, 'i')))) {
     return { ...base, kind: 'paybill', amount: money(m[1]), direction: 'out', party: clean(m[2]), account: clean(m[3]) };

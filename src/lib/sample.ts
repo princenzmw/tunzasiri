@@ -46,7 +46,7 @@ function build() {
       switch (kind) {
         case 'in':
           sms.push(`${code} Confirmed.You have received ${money(amount)} from ${party} on ${d} at ${at}  New M-PESA balance is ${B}.`);
-          stmt.push(`${code} ${iso} Funds received from - ${masked} Completed ${amount.toFixed(2)} ${bal.toFixed(2)}`);
+          stmt.push(/\d{9}/.test(party) ? `${code} ${iso} Funds received from - ${masked} Completed ${amount.toFixed(2)} ${bal.toFixed(2)}` : `${code} ${iso} Business Payment from 5${p2(i)}200 - ${party} via API. Original conversation ID is ${code}X Completed ${amount.toFixed(2)} ${bal.toFixed(2)}`);
           break;
         case 'sent':
           sms.push(`${code} Confirmed. ${money(amount)} sent to ${party} on ${d} at ${at}. New M-PESA balance is ${B}. Transaction cost, ${money(f)}.`);

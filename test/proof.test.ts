@@ -10,8 +10,8 @@ const rentKey = 'paybill|SUNRISE HOMES|B4-RENT';
 describe('claims are computed from transactions only', () => {
   it('period and income', () => {
     expect(compute('period', ctx)).toMatchObject({ value: 3, unit: 'months' });
-    expect(compute('avg_income', ctx)!.value).toBe(49000); // (48,500 + 49,000 + 49,500) / 3
-    expect(compute('min_income', ctx)!.value).toBe(48500);
+    expect(compute('avg_income', ctx)!.value).toBe(42500); // salary only: (42,000 + 42,500 + 43,000) / 3; money from people is opt-in
+    expect(compute('min_income', ctx)!.value).toBe(42000);
     expect(compute('income_months', ctx)!.value).toBe(3);
   });
   it('regular payer is reported without its name', () => {
@@ -39,7 +39,7 @@ describe('claims are computed from transactions only', () => {
     expect(r).toMatchObject({ value: 3, also: [3, 15000] });
     expect(r.display).toMatch(/chosen by me/);
     expect(r.display).not.toMatch(/SUNRISE/);
-    expect(compute('rent_ratio', ctx)!.value).toBe(37);
+    expect(compute('rent_ratio', ctx)!.value).toBe(42);
     expect(compute('rent_ratio', { txns })).toBeUndefined();
     expect(compute('loan_repayments', ctx)).toMatchObject({ value: 3, also: [3, 10500] });
     expect(compute('savings', ctx)!.value).toBe(4000);
