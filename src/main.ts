@@ -88,9 +88,9 @@ const BADGE = {
 } as const;
 const PRESET_IC: Record<RequesterId, string> = { landlord: 'home', lender: 'bank', employer: 'briefcase', custom: 'sparkle' };
 const MODES: { id: Mode; label: string; sub: string; ic: string }[] = [
-  { id: 'auto', label: 'Auto Hybrid', sub: 'Nano if ready, else cloud (names only)', ic: 'wand' },
-  { id: 'device', label: 'On-Device Only', sub: 'Gemini Nano or built-in rules', ic: 'chip' },
-  { id: 'rules', label: 'Offline Rules', sub: 'No AI, zero network requests', ic: 'ruler' },
+  { id: 'auto', label: 'Auto Hybrid', sub: 'Gemini Nano when ready, otherwise cloud assist with fact names only', ic: 'wand' },
+  { id: 'device', label: 'On-Device Only', sub: 'Gemini Nano or built-in rules. Nothing leaves this device', ic: 'chip' },
+  { id: 'rules', label: 'Offline Rules', sub: 'No AI and no network requests', ic: 'ruler' },
 ];
 
 // ============================================================================================================
@@ -101,10 +101,10 @@ function shell() {
 <header class="top">
   <a class="brand" href="/" aria-label="TunzaSiri home">
     <span class="mark" aria-hidden="true">${icon('shield')}</span>
-    <span class="brand-text"><b>TunzaSiri</b><small>Verified M-Pesa proofs</small></span>
+    <span class="brand-text"><b>TunzaSiri</b><small>Share the proof, not the statement</small></span>
   </a>
   <div class="top-right">
-    <div id="status" class="status" role="status" aria-live="polite"></div>
+    <div id="status" class="status"><button type="button" class="ai-btn" id="aiSettings" aria-haspopup="dialog" aria-controls="aiDlg"><span id="statusPill" role="status" aria-live="polite"></span>${icon('sliders', 'ai-gear')}<span class="sr">AI settings</span></button></div>
     <button class="icon-btn" id="theme" aria-label="Switch between light and dark theme">${icon('moon', 'only-light')}${icon('sun', 'only-dark')}</button>
   </div>
 </header>
@@ -113,31 +113,22 @@ function shell() {
   <section class="hero">
     <div class="hero-copy">
       <p class="eyebrow">Private by design · Built for M-Pesa</p>
-      <h1>Keep your secrets,<br /><em>share the proof.</em></h1>
-      <p class="lede">Landlords, lenders and employers ask for months of M-Pesa history, which shows everyone you pay. TunzaSiri reads it inside this browser tab, keeps only the few facts they need, checks every figure with code, and seals a proof they can verify in one scan.</p>
+      <h1>Share the proof,<br /><em>not your whole statement.</em></h1>
+      <p class="lede">Landlords, lenders and employers ask for months of M-Pesa history, exposing everyone you pay. TunzaSiri reads your statement inside this browser tab and turns it into a short proof with only the facts they need. They scan it, and their phone re-checks every figure.</p>
+      <div class="cta">
+        <a class="btn primary big" href="#s1" id="ctaStart">${icon('shield')}<span>Build my proof</span></a>
+        <button type="button" class="btn big" id="ctaDemo">${icon('file')}<span>Try with demo data</span></button>
+      </div>
       <ul class="trust">
-        <li>${icon('lock')}<span><b>Raw data never leaves this tab</b>Parsing and PDF reading run locally</span></li>
-        <li>${icon('cloud')}<span><b>The cloud sees zero figures</b>Only fact names. Your numbers are filled in on your device</span></li>
-        <li>${icon('ruler')}<span><b>Works with no AI at all</b>Every phone, every browser, even offline</span></li>
+        <li>${icon('lock')}<span>Your statement never leaves this tab</span></li>
+        <li>${icon('cloud')}<span>No figures go to the cloud</span></li>
+        <li>${icon('ruler')}<span>Works on any phone, even offline</span></li>
       </ul>
     </div>
-    <figure class="hybrid" aria-label="How TunzaSiri routes AI work">
-      <div class="lane device"><span class="dot"></span><div><b>On your device</b><small>Your statement · parser · verifier · Gemini Nano (desktop Chrome)</small></div></div>
-      <div class="lane boundary"><span>${icon('shield')} privacy boundary: figures stop here</span></div>
-      <div class="lane cloud"><span class="dot"></span><div><b>Cloud assist (optional)</b><small>Gets "Average monthly income", never "KES 49,000"</small></div></div>
+    <figure class="hero-proof" aria-labelledby="heroCap">
+      <div id="heroProof" class="mini-proof" aria-busy="true"></div>
+      <figcaption id="heroCap">A real proof, built from synthetic demo data.</figcaption>
     </figure>
-  </section>
-
-  <section class="card modebar" id="modebar" aria-labelledby="modeTitle">
-    <div class="modebar-head"><h2 id="modeTitle">AI assist</h2>
-      <button class="linkbtn" id="payloadLink" type="button">${icon('eye')}<span>See exact payload</span></button></div>
-    <div class="seg" role="radiogroup" aria-label="AI mode">
-      ${MODES.map((m) => `<button class="seg-btn" role="radio" aria-checked="false" data-mode="${m.id}">${icon(m.ic)}<span><b>${m.label}</b><small>${m.sub}</small></span></button>`).join('')}
-    </div>
-    <details class="ai-more" id="aiMore"><summary><span class="ai-line" id="aiLine">Checking for on-device AI…</span><span class="ai-toggle">Details${icon('arrow')}</span></summary>
-    <div class="nano" id="nanoBox"></div>
-    <p class="fine modenote">Cloud assist uses Google's Gemini API free tier, where people at Google may read prompts. That's why prompts hold fact names only: never amounts, names or phone numbers. For users 18+ outside the EEA, UK and Switzerland. You can switch any time; the choice is remembered on this device.</p>
-    </details>
   </section>
 
   <ol class="steps">
@@ -147,11 +138,11 @@ function shell() {
         ${PRESETS.map((p) => `<button class="preset" role="radio" aria-checked="false" data-id="${p.id}">${icon(PRESET_IC[p.id])}<b>${p.label}</b><small lang="sw">${p.labelSw}</small></button>`).join('')}
       </div>
       <div class="fields">
-        <label class="field" id="rentF"><span>Proposed monthly rent</span><div class="affix"><i>KES</i><input type="number" inputmode="numeric" min="0" step="500" id="rent" placeholder="18,000" /></div></label>
-        <label class="field" id="loanF"><span>Loan amount</span><div class="affix"><i>KES</i><input type="number" inputmode="numeric" min="0" step="500" id="loan" placeholder="50,000" /></div></label>
+        <label class="field" id="rentF"><span>Proposed monthly rent</span><div class="affix"><i>KES</i><input type="number" inputmode="numeric" min="0" step="500" id="rent" /></div></label>
+        <label class="field" id="loanF"><span>Loan amount</span><div class="affix"><i>KES</i><input type="number" inputmode="numeric" min="0" step="500" id="loan" /></div></label>
         <label class="field" id="incF"><span>Main income <em>optional · shown as declared</em></span><select id="incomeLabel"><option value="">Not stated</option>${(Object.keys(INCOME_LABELS) as IncomeLabel[]).map((k) => `<option value="${k}">${INCOME_LABELS[k].en}</option>`).join('')}</select></label>
-        <label class="field" id="decF"><span>My monthly income <em>optional · declared</em></span><div class="affix"><i>KES</i><input type="number" inputmode="numeric" min="0" step="500" id="incomeDeclared" placeholder="35,000" /></div></label>
-        <label class="field grow"><span>What exactly did they ask for? <em>optional</em></span><input type="text" id="req" maxlength="300" autocomplete="off" placeholder="e.g. 6 months of statements to confirm you can pay rent" /></label>
+        <label class="field" id="decF"><span>My monthly income <em>optional · declared</em></span><div class="affix"><i>KES</i><input type="number" inputmode="numeric" min="0" step="500" id="incomeDeclared" /></div></label>
+        <label class="field grow"><span>What exactly did they ask for? <em>optional</em></span><input type="text" id="req" maxlength="300" autocomplete="off" placeholder="For example: 6 months of statements to confirm I can pay rent" /></label>
       </div>
       <fieldset class="rent-how" id="rentHow">
         <legend>How do you pay rent? <em>you confirm it, TunzaSiri never guesses</em></legend>
@@ -165,7 +156,7 @@ function shell() {
     </li>
 
     <li class="card step" id="s2">
-      <header><span class="num">2</span><div><h2>Your evidence</h2><p class="hint">Statement PDF, statement text, or M-Pesa SMS. It stays in this tab.</p></div></header>
+      <header><span class="num">2</span><div><h2>Your statement</h2><p class="hint">Your M-Pesa statement PDF from the M-PESA app, or your M-Pesa SMS. It stays in this tab.</p></div></header>
       <label class="drop" id="drop">
         <input type="file" id="pdf" accept="application/pdf,.pdf" />
         <span class="drop-ic">${icon('upload')}</span>
@@ -178,7 +169,7 @@ function shell() {
       <details class="paste" id="pasteBox">
         <summary>${icon('file')} Or paste SMS / statement text</summary>
         <label for="sms" class="sr">M-Pesa messages or statement text</label>
-        <textarea id="sms" maxlength="${MAX_INPUT}" spellcheck="false" placeholder="SKA1B2C3D4 Confirmed. Ksh450.00 paid to …"></textarea>
+        <textarea id="sms" maxlength="${MAX_INPUT}" spellcheck="false" placeholder="Paste M-Pesa SMS messages or statement text here"></textarea>
       </details>
       <div class="chips">
         <span class="chips-label">Try it with synthetic data:</span>
@@ -192,22 +183,25 @@ function shell() {
     </li>
 
     <li class="card step" id="s3">
-      <header><span class="num">3</span><div><h2>Build &amp; check</h2><p class="hint">Every figure is computed and checked by code, in every AI mode.</p></div></header>
+      <header><span class="num">3</span><div><h2>Your proof</h2><p class="hint">Code computes and checks every figure. You choose what to share, then seal it.</p></div></header>
       <div class="build-row">
-        <button class="btn primary big" id="build">${icon('shield')}<span>Build my proof privately</span></button>
+        <button class="btn primary big" id="build">${icon('shield')}<span>Build my proof</span></button>
         <p class="parsed" id="parsed" role="status" aria-live="polite"></p>
       </div>
+      <p class="ai-note" id="aiNote"></p>
     </li>
   </ol>
 
   <section class="results" id="results" hidden>
     <div class="col-main">
       <div class="card proof-card-wrap">
-        <div class="section-head"><h2>Your proof</h2><span id="draftState" class="state"></span></div>
+        <div class="section-head"><h2 id="proofTitle">Choose what to share</h2><span id="draftState" class="state"></span></div>
         <div id="proofWrap"></div>
         <div id="sealBar" class="seal-bar"></div>
       </div>
-      <div class="card" id="shareCard" hidden>
+    </div>
+    <div class="col-side">
+        <div class="card" id="shareCard" hidden>
         <div class="section-head"><h2>Share it</h2><span class="state ok">${icon('check')} Sealed</span></div>
         <div class="share">
           <div class="qr-wrap" id="qrWrap"></div>
@@ -229,26 +223,30 @@ function shell() {
           <div class="inline"><label for="lang" class="sr">Language</label><select id="lang"><option value="en">English</option><option value="sw">Kiswahili</option></select>
           <button class="btn" id="cover">${icon('wand')}<span>Draft note</span></button></div>
         </div>
-        <p class="hint">In English, AI writes only the polite words around three placeholders: <code>{PERIOD}</code>, <code>{CLAIMS_BULLETS}</code> and <code>{PROOF_ID}</code>. Your device fills in the verified facts, so the model never sees them. Kiswahili notes use wording written by people.</p>
+        <p class="hint">In English, AI writes the polite wording and your device fills in the verified facts, so the model never sees them. Kiswahili notes use wording written by people.</p>
+        <details class="tech"><summary>How the note is built</summary><p class="hint">The model writes around three placeholders: <code>{PERIOD}</code>, <code>{CLAIMS_BULLETS}</code> and <code>{PROOF_ID}</code>. Your device swaps in the sealed facts and checks that every figure in the note matches the proof.</p></details>
         <div class="note-out" id="note" aria-live="polite" tabindex="0">Seal your proof, then draft a polite note to send with it.</div>
         <div class="row" id="noteSrc"></div>
       </div>
     </div>
-    <aside class="col-side">
-      <div class="card">
-        <div class="section-head"><h2>Privacy ledger</h2></div>
-        <div class="kpis" id="kpis"></div>
-        <div id="ledger"></div>
+    <details class="card how" id="howChecked">
+      <summary><span class="how-ic" aria-hidden="true">${icon('shield')}</span><span><b>How it was checked</b><small>What AI saw, how each figure was computed, and what stayed on this device</small></span>${icon('arrow', 'how-chev')}</summary>
+      <div class="how-grid">
+        <section class="how-sec" aria-labelledby="ledgerTitle">
+          <div class="section-head"><h3 id="ledgerTitle">Privacy ledger</h3><button class="linkbtn" id="payloadLink" type="button">${icon('eye')}<span>See exact payload</span></button></div>
+          <div class="kpis" id="kpis"></div>
+          <div id="ledger"></div>
+        </section>
+        <section class="how-sec" aria-labelledby="vlogTitle">
+          <div class="section-head"><h3 id="vlogTitle">Verification log</h3></div>
+          <div id="vlog"></div>
+        </section>
+        <section class="how-sec" aria-labelledby="keptTitle">
+          <div class="section-head"><h3 id="keptTitle">Kept on this device</h3></div>
+          <div id="kept" class="kept"></div>
+        </section>
       </div>
-      <div class="card">
-        <div class="section-head"><h2>Verification log</h2></div>
-        <div id="vlog"></div>
-      </div>
-      <div class="card">
-        <div class="section-head"><h2>Kept on this device</h2></div>
-        <div id="kept" class="kept"></div>
-      </div>
-    </aside>
+    </details>
   </section>
 
   <section class="card recipient-check" id="verifySec">
@@ -267,10 +265,21 @@ function shell() {
   <div id="recipient" hidden></div>
 </main>
 <footer class="foot">
-  <p>Parsing, verification and figures stay in your browser. Gemini Nano runs on-device where Chrome supports it; cloud assist (Firebase AI Logic) receives fact names and placeholder tokens only. Cloud assist is for users 18+ outside the EEA, UK and Switzerland.</p>
+  <p>Parsing, verification and figures stay in your browser. Gemini Nano runs on-device where Chrome supports it; cloud assist (Firebase AI Logic) receives fact names only, never your figures, names or phone numbers. Cloud assist is for users 18+ outside the EEA, UK and Switzerland.</p>
   <p class="fine">M-PESA is a trademark of Safaricom PLC. TunzaSiri is an independent open-source project, not affiliated with or endorsed by Safaricom PLC. All demo data is synthetic. <a href="https://github.com/princenzmw/tunzasiri" target="_blank" rel="noopener">Source code</a></p>
 </footer>
 <dialog id="dlg" aria-labelledby="dlgTitle"><form method="dialog" id="dlgBody"></form></dialog>
+<dialog id="aiDlg" class="ai-dlg" aria-labelledby="aiDlgTitle"><form method="dialog">
+  <h2 id="aiDlgTitle">${icon('sliders')} AI settings</h2>
+  <p class="fine">Code computes and checks every figure in every mode. AI only helps choose which facts to share and words the English cover note.</p>
+  <div class="seg" role="radiogroup" aria-label="AI mode">
+    ${MODES.map((m) => `<button type="button" class="seg-btn" role="radio" aria-checked="false" data-mode="${m.id}">${icon(m.ic)}<span><b>${m.label}</b><small>${m.sub}</small></span></button>`).join('')}
+  </div>
+  <div class="nano" id="nanoBox"></div>
+  <p class="fine modenote">Cloud assist uses Google's Gemini API free tier, where people at Google may read prompts. That's why prompts hold fact names only: never amounts, names or phone numbers. For users 18+ outside the EEA, UK and Switzerland. Your choice is remembered on this device.</p>
+  <div class="dlg-actions"><button type="button" class="btn ghost" id="payloadDlg">${icon('eye')}<span>See exact payload</span></button><button class="btn primary" value="ok">Done</button></div>
+</form></dialog>
+<div class="sticky-cta" id="stickyCta" hidden><button type="button" class="btn primary big" id="stickyBtn"></button></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>`;
 }
 
@@ -333,7 +342,7 @@ function routeLabel(): { text: string; short: string; cls: string; ic: string } 
 
 function setStatus() {
   const r = routeLabel();
-  $('#status').innerHTML = `<span class="pill ${r.cls}" title="${esc(r.text)}">${icon(r.ic)}<span class="long">${esc(r.text)}</span><span class="short" aria-hidden="true">${esc(r.short)}</span></span>`;
+  $('#statusPill').innerHTML = `<span class="pill ${r.cls}" title="${esc(r.text)}">${icon(r.ic)}<span class="long">${esc(r.text)}</span><span class="short" aria-hidden="true">${esc(r.short)}</span></span>`;
   $$('.seg-btn').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.mode === mode)));
   renderNano();
 }
@@ -361,13 +370,14 @@ function renderNano() {
     html = `<div class="nano-card muted">${icon('chip')}<div><b>On-device AI isn't available in this browser${sim}.</b><small>${why} Gemini Nano needs desktop Chrome on a capable computer; phones and other browsers use cloud assist or Offline Rules.</small></div></div>`;
   }
   box.innerHTML = html;
-  // One short line up front; the full explanation (and the free-tier note) sits behind Details.
-  const tail = mode === 'rules' ? 'Offline Rules: no AI, every figure verified.' : mode === 'device' ? 'On-device only: no cloud.' : configured ? 'Cloud assist sees fact names only, never figures.' : 'Built-in rules, every figure verified.';
-  const head = nanoReady() ? 'Gemini Nano ready on this device.' : !simulatedNoNano && (nano === 'downloadable' || nano === 'downloading' || downloading) ? 'Gemini Nano can run on this device.' : nano === 'checking' ? 'Checking for on-device AI…' : 'No on-device AI in this browser.';
-  $('#aiLine').innerHTML = `${icon('chip')}<span><b>${head}</b> ${tail}</span>`;
-  const more = $<HTMLDetailsElement>('#aiMore');
-  if (!more.dataset.touched && !simulatedNoNano && (nano === 'downloadable' || nano === 'downloading' || downloading)) more.open = true; // an action is waiting
-  more.ontoggle = () => { more.dataset.touched = '1'; };
+  // One plain line beside Build: who will choose the facts. The full explanation lives in AI settings.
+  const canGet = !simulatedNoNano && (nano === 'downloadable' || nano === 'downloading' || downloading);
+  const who = mode === 'rules' || !configured ? 'Built-in rules choose the facts. No AI, nothing sent.'
+    : nanoReady() ? 'Gemini Nano on this device helps choose the facts.'
+      : mode === 'device' ? 'Built-in rules choose the facts. Nothing leaves this device.'
+        : 'Cloud assist helps choose the facts from their names only. Your figures stay here.';
+  $('#aiNote').innerHTML = `${icon(SRC[mode === 'rules' || !configured || (mode === 'device' && !nanoReady()) ? 'rules' : nanoReady() ? 'on_device' : 'in_cloud'].ic)}<span>${who}${canGet && mode !== 'rules' ? ' Gemini Nano can also run on this device.' : ''} <button type="button" class="linkbtn" data-ai-open>${canGet && mode !== 'rules' ? 'Set it up' : 'Change'}</button></span>`;
+  $$('[data-ai-open]').forEach((b) => (b.onclick = openAiSettings));
   const dl = document.querySelector<HTMLButtonElement>('#nanoDl');
   if (dl) dl.onclick = startNanoDownload;
 }
@@ -664,6 +674,7 @@ function renderProof() {
   const warned = proof.integrity.chainBreaks > 0;
   const bk = breakKind(proof.integrity.chainBreaks, proof.integrity.chainChecked);
   const extra = [...selected].filter((id) => !ALWAYS.has(id) && !aiPicked.has(id) && !typicalNow.includes(id));
+  $('#proofTitle').textContent = sealed ? 'Your sealed proof' : 'Choose what to share';
   $('#draftState').innerHTML = sealed ? `${icon('lock')} Sealed` : 'Draft · choose what to share';
   $('#draftState').className = `state ${sealed ? 'ok' : ''}`;
   const why = groupReasons(reasons, CLAIMS.filter((d) => selected.has(d.id)).map((d) => d.id));
@@ -1205,6 +1216,13 @@ function wire() {
   $$('.preset').forEach((b) => (b.onclick = () => setRequester(b.dataset.id as RequesterId)));
   $('.presets').addEventListener('keydown', (e) => radioKeys(e as KeyboardEvent, '.preset', (b) => setRequester(b.dataset.id as RequesterId)));
   $('#payloadLink').onclick = showPayload;
+  $('#payloadDlg').onclick = showPayload;
+  $('#aiSettings').onclick = openAiSettings;
+  $('#ctaStart').onclick = (e) => { e.preventDefault(); goTo('#s1', '.preset[aria-checked="true"]'); };
+  $('#ctaDemo').onclick = (e) => busy(e.currentTarget as HTMLButtonElement, tryDemo, 'Building…');
+  $('#stickyBtn').onclick = (e) => { const t = (e.currentTarget as HTMLElement).dataset.target; if (t) document.querySelector<HTMLElement>(t)?.click(); };
+  addEventListener('scroll', () => requestAnimationFrame(updateSticky), { passive: true });
+  addEventListener('resize', () => requestAnimationFrame(updateSticky));
   $$('.seg-btn').forEach((b) => (b.onclick = () => setMode(b.dataset.mode as Mode)));
   $('.seg').addEventListener('keydown', (e) => radioKeys(e as KeyboardEvent, '.seg-btn', (b) => setMode(b.dataset.mode as Mode)));
   $('#demo').onclick = () => loadText(SAMPLE, 'Demo SMS (synthetic)');
@@ -1249,6 +1267,88 @@ function wire() {
   window.addEventListener('hashchange', route0);
 }
 
+function openAiSettings() {
+  const d = $<HTMLDialogElement>('#aiDlg');
+  if (d.open) return;
+  d.showModal();
+  ($('#aiDlg .seg-btn[aria-checked="true"]') ?? $('#aiDlg .seg-btn')).focus();
+}
+
+const smooth = (): ScrollBehavior => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
+function goTo(sel: string, focusSel?: string) {
+  $(sel).scrollIntoView({ behavior: smooth(), block: 'start' });
+  const f = focusSel ? document.querySelector<HTMLElement>(focusSel) : null;
+  f?.focus({ preventScroll: true });
+}
+
+/** One click for a first look: Landlord, rent of 18,000, the synthetic statement, then Build. */
+async function tryDemo() {
+  setRequester('landlord');
+  if (!num('#rent')) $<HTMLInputElement>('#rent').value = '18000';
+  loadText(SAMPLE_STATEMENT, 'Demo statement (synthetic)');
+  $('#s3').scrollIntoView({ behavior: smooth(), block: 'start' });
+  await busy($<HTMLButtonElement>('#build'), () => build());
+}
+
+/** Phones: keep the next step one thumb away when its own button is off screen. */
+function sticky(): { target: string; label: string } | undefined {
+  if (!matchMedia('(max-width: 720px)').matches || !$('#recipient').hidden) return undefined;
+  const off = (sel: string) => { const el = document.querySelector(sel); if (!el) return false; const r = el.getBoundingClientRect(); return r.bottom < 0 || r.top > innerHeight - 80; };
+  const resultsShown = !$('#results').hidden;
+  if (!resultsShown && txns.length && off('#build') && $('#s3').getBoundingClientRect().top > innerHeight - 80) return { target: '#build', label: 'Build my proof' };
+  if (resultsShown && !sealed && document.querySelector('#seal') && off('#seal')) {
+    const r = $('#proofWrap').getBoundingClientRect();
+    if (r.top < innerHeight && r.bottom > 0) return { target: '#seal', label: `Seal &amp; share ${selected.size} facts` };
+  }
+  return undefined;
+}
+function updateSticky() {
+  const t = sticky();
+  const bar = $('#stickyCta');
+  bar.hidden = !t;
+  document.body.classList.toggle('has-sticky', !!t);
+  if (t) $('#stickyBtn').dataset.target = t.target;
+  if (t) $('#stickyBtn').innerHTML = `${icon(t.target === '#seal' ? 'lock' : 'shield')}<span>${t.label}</span>`;
+}
+
+/** The hero card is a real proof: the synthetic statement run through the same parser, checks and hash as yours. */
+async function heroPreview() {
+  const box = $('#heroProof');
+  try {
+    const text = SAMPLE_STATEMENT;
+    const tx = parseAny(text);
+    const per = statementPeriod(text);
+    const ctx: Ctx = { txns: tx, rentKES: 18000, from: per?.from, to: per?.to, holder: holderFromText(text) };
+    const vals = computeAll(CLAIMS.map((c) => c.id), ctx);
+    const byId = new Map(vals.map((c) => [c.id, c] as [ClaimId, ClaimValue]));
+    const want = new Set<ClaimId>(['period', 'account_holder', ...typicalFor('landlord', ctx)]);
+    const order = CLAIMS.map((c) => c.id).filter((id) => want.has(id) && byId.has(id));
+    const idsH = identifiers(tx);
+    const ch = balanceChain(tx);
+    const done = markUnconfirmed(order.map((id) => checkSentence(byId.get(id)!, '', idsH)), ch.breaks);
+    const p: Proof = {
+      v: 1, app: 'TunzaSiri', requester: { type: 'landlord', label: PRESETS.find((x) => x.id === 'landlord')!.label },
+      issued: new Date().toISOString().slice(0, 10),
+      claims: done.map((c) => ({ id: c.claim.id, label: c.claim.label, value: c.claim.value, unit: c.claim.unit, text: c.final, badge: c.badge === 'no_figures' ? 'verified' : c.badge })),
+      integrity: { transactions: tx.length, chainChecked: ch.checked, chainBreaks: ch.breaks.length },
+      sourceCommitment: await commit(tx, 'tunzasiri-example'),
+    };
+    const h = await proofHash(p);
+    const url = await proofLink(location.origin, p, h);
+    const show = p.claims.filter((c) => c.id !== 'period').slice(0, 4);
+    const rest = p.claims.length - 1 - show.length;
+    const per0 = p.claims.find((c) => c.id === 'period');
+    box.innerHTML = `
+      <header class="mp-head"><span class="mark sm" aria-hidden="true">${icon('shield')}</span><div><b>Verified financial summary</b><small>For ${esc(p.requester.label)}</small></div><span class="stamp ok">Sealed</span></header>
+      ${per0 ? `<p class="mp-period">${icon('check')}<span>${esc(per0.text)}</span></p>` : ''}
+      <ul class="mp-facts">${show.map((c) => `<li><small>${esc(c.label)}</small><span>${esc(c.text)}</span></li>`).join('')}</ul>
+      ${rest > 0 ? `<p class="mp-more">and ${rest} more verified fact${rest > 1 ? 's' : ''}</p>` : ''}
+      <footer class="mp-foot"><div><small>Proof ID</small><b class="mono">${shortHash(h)}</b></div>
+        <a class="btn" href="${esc(url)}" target="_blank" rel="noopener">${icon('eye')}<span>See what they see</span></a></footer>`;
+  } catch { box.closest('figure')!.hidden = true; }
+  box.removeAttribute('aria-busy');
+}
+
 function radioKeys(e: KeyboardEvent, sel: string, act: (b: HTMLElement) => void) {
   const items = $$(sel); const i = items.indexOf(document.activeElement as HTMLElement);
   if (i < 0) return;
@@ -1280,6 +1380,7 @@ async function openShared() {
 (async () => {
   shell();
   wire();
+  void heroPreview();
   setRequester('landlord');
   resetCover();
   const recipientView = route0();

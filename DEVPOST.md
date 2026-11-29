@@ -1,14 +1,14 @@
 # Devpost submission: TunzaSiri
 
 **Project name:** TunzaSiri
-**Tagline:** Keep your secrets, share the proof. A verified M-Pesa summary for landlords, lenders and employers, on any device, with zero figures sent to the cloud
+**Tagline:** Share a verified M-Pesa proof, not your whole statement, on any device, with zero figures sent to the cloud
 **Platform:** Web (any modern browser; Gemini Nano on desktop Chrome; installable PWA)
 **Built with:** `firebase-ai-logic`, `gemini-nano`, `gemini-3.5-flash-lite`, `firebase-app-check`, `recaptcha-enterprise`, `firebase-remote-config`, `firebase-authentication`, `cloud-firestore`, `firebase-hosting`, `typescript`, `vite`, `vitest`, `pdf.js`, `pwa`
 
 ## Inspiration
 In Kenya, almost every routine financial application starts with the same demand: *"Send me your last six months of M-Pesa statements."* Landlords ask for it before signing a lease. Digital lenders and SACCOs ask before approving credit. Employers sometimes ask before extending an offer.
 
-That statement is one of the most revealing personal records a person carries. It exposes the names and phone numbers of everyone you send money to, your clinic and pharmacy visits, religious giving, betting activity, and family support. A landlord only needs to know three things: whether your income covers rent, whether it is steady, and whether you already pay rent on time. To answer those three questions, the tenant hands over six months of private life.
+That statement is one of the most revealing personal records a person carries. It exposes the names and phone numbers of everyone you send money to, your clinic and pharmacy visits, religious giving, betting activity, and family support. A landlord only needs to know three things: whether your income covers rent, whether it is steady, and whether you already pay rent on time. Instead of three facts, the tenant hands over six months of private life.
 
 As a student renting in Nairobi, I've seen landlords and lenders ask for six months of full M-Pesa statements just to prove I can pay. That hands over every person I've ever sent money to. TunzaSiri lets anyone share only the verified facts that were asked for, instead of the whole statement.
 
@@ -26,7 +26,7 @@ Kenya's Data Protection Act (2019) states that personal data collection should s
 9. **Privacy ledger:** every AI call with where it ran (on-device, cloud, rules), latency, bytes sent and the exact payload, and a live "0 figures sent to cloud" check.
 
 ## How it uses Firebase AI Logic hybrid inference
-We designed for the people whose machines can't run Gemini Nano, and for everyone on a phone. Nano in the browser needs desktop Chrome with lots of disk and memory. So TunzaSiri has three paths, and on every one of them **the cloud never receives a figure.**
+We designed for the people whose machines can't run Gemini Nano, and for everyone on a phone. Nano in the browser needs desktop Chrome with lots of disk and memory. So TunzaSiri has three paths and one privacy rule: **the cloud never receives a figure.**
 
 ```ts
 const ai = getAI(app, { backend: new GoogleAIBackend() });
@@ -58,7 +58,7 @@ await downloadModel.initializeDeviceModel((p) => progressBar(p));
 - **278 unit tests** plus a scripted browser hand-test (real clicks, typing and PDF upload on desktop and a 390×844 phone viewport) covering all three modes, network-level zero-figure checks, QR decoding, tamper detection, timeouts and offline use.
 
 ## How it is different
-- **Spending trackers** answer *"where did my money go?"* for the account owner. TunzaSiri answers a question about an outside party: *"what is the minimum I must prove to them, and how can they verify it themselves?"*
+- **Spending trackers** answer *"where did my money go?"* for the account owner. TunzaSiri solves **outbound data minimization**: answering *"what is the minimum I must prove to an outside party, and how can they verify it independently?"*
 - **Manual PDF black-out editors** require users to redact line by line and cannot condense 54 transactions into verified multi-month statements, detect an edited SMS balance chain, or give the recipient a QR code that proves the summary was not altered.
 
 ## How TunzaSiri is different from my other entry, SokoMind
@@ -88,7 +88,7 @@ I entered two projects in this hackathon, and they solve different problems for 
 - Verified live on Chrome 158.0.8127.88 (Windows 11, AMD Radeon 780M): Gemini Nano picked the facts and wrote the English cover note fully on-device, about 9 s each, with 0 bytes sent to the cloud. Cloud assist is protected by App Check.
 
 ## What we learned
-What the model needs to see mattered more to us than where it runs. Once the cloud only needs fact names, the privacy promise is the same on every path a device can take.
+Hybrid AI isn't only about where the model runs; it's about what the model needs to see. Once the cloud only needs fact names, the privacy promise is the same on every path a device can take.
 
 ## What is next
 - Android companion app using Gemini Nano via ML Kit GenAI and the Firebase AI Logic Android SDK.
@@ -101,17 +101,19 @@ What the model needs to see mattered more to us than where it runs. Once the clo
 - **Open-source dependencies:** Firebase JS SDK, pdf.js (Apache-2.0), qrcode-generator, Inter and Fraunces fonts (OFL), Vite and Vitest (MIT).
 
 ## Testing instructions
-1. Open `https://tunzasiri.web.app` (desktop or phone; no sign-in, no pop-up). The **AI assist** bar above Step 1 starts on **Auto Hybrid**; **See exact payload** shows what cloud assist would receive.
-2. Choose **Landlord / agent**, type `18000` as the proposed rent, click **Demo statement**, then **Build my proof privately**.
-   - With Gemini Nano ready (desktop Chrome), the ledger shows **On-device**. Without it, the ledger shows **Cloud · 0 figures**: open **Exact payload sent** to see fact names only. Choose **Offline Rules** to see the rules path (zero network requests; check the Network tab).
+1. Open `https://tunzasiri.web.app` (desktop or phone; no sign-in, no pop-up). The card beside the headline is a real sealed proof built from synthetic data; **See what they see** opens it as the recipient would.
+2. Click **Try with demo data**. It picks **Landlord / agent**, fills a rent of 18,000, loads the synthetic statement and builds. (Or do it by hand: Landlord / agent, rent `18000`, **Demo statement**, **Build my proof**.)
+   - Open **How it was checked** under the proof. With Gemini Nano ready (desktop Chrome), the privacy ledger shows **On-device**. Without it, it shows **Cloud · 0 figures**: **See exact payload** shows fact names only. In **AI settings** (the status pill at the top right, default **Auto Hybrid**), choose **Offline Rules** to see the rules path (zero network requests; check the Network tab).
    - To force the no-Nano path on any machine, open `https://tunzasiri.web.app/?nonano`.
 3. Tick or untick a fact under "more facts you could add" and watch the Draft ID change. Click **Seal & share**.
 4. Scan the QR code with a phone (or click **Copy link** and open it): the recipient card reads **Unchanged since issued**. Edit any character in the middle of the link: **Not valid**.
-5. Click **Try to fake it**, then build again: the balance-chain check stamps an **Integrity warning**.
+5. In step 2 click **Try to fake it**, then **Build my proof** again: the balance-chain check stamps an **Integrity warning**.
 6. Click **Draft note** (English or Kiswahili) after sealing; **WhatsApp** then carries the note and the link.
 
 ## Try it
 - Live app: https://tunzasiri.web.app (instant synthetic demo: https://tunzasiri.web.app/?demo)
 - Public repository: https://github.com/princenzmw/tunzasiri (Apache-2.0)
+
+TunzaSiri: keep your secrets, share the proof.
 
 *M-PESA is a trademark of Safaricom PLC. TunzaSiri is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Safaricom PLC. All demo data is synthetic.*

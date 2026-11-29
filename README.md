@@ -1,4 +1,4 @@
-# TunzaSiri: verified M-Pesa proofs
+# TunzaSiri: share the proof, not your whole statement
 
 **Live:** https://tunzasiri.web.app · Synthetic demo: https://tunzasiri.web.app/?demo
 
@@ -14,7 +14,7 @@ In Kenya, renting a flat, joining a SACCO or confirming income often means forwa
 | **Cloud assist** (Firebase AI Logic `ONLY_IN_CLOUD`, `gemini-3.5-flash-lite`) | Phones, other browsers, any computer without Nano | **Fact names and placeholder tokens only. Zero figures** |
 | **Built-in rules** (no AI) | Everyone, including offline | Nothing |
 
-The user picks **Auto Hybrid** (default), **On-Device Only** or **Offline Rules** in an inline bar above Step 1 (no pop-up; the choice is remembered; **See exact payload** shows what cloud assist would receive). **Offline Rules makes zero outbound network requests**: fonts are self-hosted and Firebase is never loaded. Auto uses Nano when it is already downloaded; otherwise it uses cloud assist immediately instead of silently starting a multi-GB model download. A **Download Nano** button starts the download explicitly, in the background, with a progress bar; proofs keep working while it runs.
+The user picks **Auto Hybrid** (default), **On-Device Only** or **Offline Rules** in **AI settings**, opened from the status pill in the header (no pop-up on arrival; the choice is remembered; **See exact payload** there and in the privacy ledger shows what cloud assist would receive). **Offline Rules makes zero outbound network requests**: fonts are self-hosted and Firebase is never loaded. Auto uses Nano when it is already downloaded; otherwise it uses cloud assist immediately instead of silently starting a multi-GB model download. A **Download Nano** button starts the download explicitly, in the background, with a progress bar; proofs keep working while it runs.
 
 **The zero-figure design.** The fact picker sends the cloud the *names* of computed facts ("Average monthly income: average money received per month"), never their values. The cover-note prompt receives only `{requester, language, placeholders: ['{PERIOD}', '{CLAIMS_BULLETS}', '{PROOF_ID}']}`; the device fills in the verified facts (hand-written English `display` or Kiswahili `displaySw`) after the reply arrives. The same prompts are used for Nano and the cloud, so even a `PREFER_ON_DEVICE` fallback can never leak a figure. The **Privacy ledger** shows every AI call: where it ran, latency, bytes sent, and the exact payload, with a live "0 figures sent" check. Free text is sent only for the "Someone else" requester, scrubbed of phone numbers, emails and any 3+ digit number, and shown to the user for approval before the first cloud call.
 
