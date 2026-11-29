@@ -1,3 +1,4 @@
+import { humanize, logCells, withheldLabels } from './lib/labels';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/fraunces/opsz.css';
 import '@fontsource-variable/fraunces/opsz-italic.css';
@@ -595,7 +596,7 @@ async function build(quiet = false) {
         const addedSet = new Set(merged.added.map(name).map((x) => x.toLowerCase()));
         res.value.withheld = res.value.withheld.filter((w) => !addedSet.has(w.toLowerCase()));
       }
-      res.value.claims.forEach((c) => c.reason && reasons.set(c.id, c.reason));
+      res.value.claims.forEach((c) => c.reason && reasons.set(c.id, humanize(c.reason)));
       withheld = [...res.value.withheld];
       pickSource = res.source;
       if (cached) ledger.push({ step: 'Choose facts', source: res.source, ms: 0, bytes: 0, note: 'Reused the earlier pick (same request and facts): no new AI call' });
@@ -704,7 +705,7 @@ function renderProof() {
     </header>
     <ul class="facts">${rows}</ul>
     ${extra.length && !sealed ? `<p class="callout warn" role="status">${icon('alert')} <span><b>This includes more than a ${esc(preset().label.toLowerCase())} usually needs</b> (${extra.length} extra fact${extra.length > 1 ? 's' : ''}). Share only what they asked for.</span></p>` : ''}
-    <p class="withheld"><b>Deliberately not shared:</b> ${withheld.map(esc).join(' · ')}</p>
+    <p class="withheld"><b>Deliberately not shared:</b> ${withheldLabels(withheld, selected, all.map((c) => c.id)).map(esc).join(' · ')}</p>
     <p class="integ ${warned ? 'bad' : ''}">${bk === 'unread' ? `${icon('alert')} Could not fully read ${proof.integrity.chainBreaks} row(s) of this statement: a limit of TunzaSiri's reader, not a sign of editing. Figures that use those rows are marked Unconfirmed.` : warned ? `${icon('alert')} ${proof.integrity.chainBreaks} balance-chain break(s): an amount in the source doesn't add up. Figures from the affected months are marked Unconfirmed.` : `${icon('check')} Balance chain intact across ${proof.integrity.transactions} transactions. Every figure recomputed by code.`}</p>
     <footer class="proof-foot">
       <div><small>${sealed ? 'Proof ID' : 'Draft ID · changes as you tick'}</small><b class="mono" id="proofId">${shortHash(hash)}</b></div>
@@ -1023,7 +1024,7 @@ function renderLedger() {
 function renderLog() {
   $('#vlog').innerHTML = `<p class="hint">Facts chosen by <span class="pill ${SRC[pickSource].cls}">${icon(SRC[pickSource].ic)}${SRC[pickSource].label}</span>. AI picks <em>which</em> facts; code computes <em>every</em> number.</p>
   <div class="table-scroll"><table><thead><tr><th scope="col">Fact</th><th scope="col">Computed</th><th scope="col">Rows</th></tr></thead><tbody>${all.map((c) => `<tr class="${selected.has(c.id) ? '' : 'dim'}">
-    <td>${esc(c.label)}</td><td class="n mono">${c.unit === 'KES' ? 'KES ' : ''}${c.value.toLocaleString('en-US')}${c.unit === '%' ? '%' : c.unit === 'months' ? ' mo' : ''}</td><td class="n">${c.rows.length}</td></tr>`).join('')}</tbody></table></div>
+    <td>${esc(c.label)}</td><td class="n mono">${esc(logCells(c).computed)}</td><td class="n">${esc(logCells(c).rows)}</td></tr>`).join('')}</tbody></table></div>
   ${coreNote ? `<p class="hint core-note">${icon('check')} ${esc(coreNote)}</p>` : ''}
   ${pickNote ? `<p class="hint">AI was unavailable (${esc(pickNote)}); built-in rules chose the facts.</p>` : ''}`;
 }
