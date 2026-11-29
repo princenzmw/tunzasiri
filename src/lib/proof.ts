@@ -88,8 +88,21 @@ const LOAN = /loan|credit|lend|fuliza|mkopo|tala|branch|zenka|okash|hustler fund
 const SAVE = /sacco|savings|mshwari|m-shwari|lock|mmf|money market|ziidi/i;
 const TRANSPORT = /metro|matatu|shuttle|bus|travel|express|coach/i; // matatu SACCOs are fares, not savings
 const roundTo = (n: number, r: number) => Math.round(n / r) * r;
+/** "At least" / "never below" claims round down, so the rounded figure is never more than the statement shows. */
+const floorTo = (n: number, r: number) => Math.floor(n / r + 1e-9) * r;
 export const kes = (n: number) => 'KES ' + Math.round(n).toLocaleString('en-US');
 const monthOf = (t: Txn) => t.date?.slice(0, 7) ?? '';
+/**
+ * Pay month for income: money that lands on the 25th or later counts for the next month, when the statement covers it.
+ * Salaries and stipends for March often arrive on 26–28 February; calendar months would read Feb as double and March as zero.
+ */
+const payMonthOf = (t: Txn, all: string[]) => {
+  const m = monthOf(t);
+  if (!m || Number(t.date!.slice(8, 10)) < 25) return m;
+  const y = Number(m.slice(0, 4)), mo = Number(m.slice(5, 7));
+  const nx = mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, '0')}`;
+  return all.includes(nx) ? nx : m;
+};
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const monthName = (ym: string) => `${MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
 const MONTHS_SW = ['Jan', 'Feb', 'Mac', 'Apr', 'Mei', 'Jun', 'Jul', 'Ago', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -130,10 +143,10 @@ export function fullMonths(txns: Txn[], from?: string, to?: string): { all: stri
   return full.length >= 2 ? { all, full, partial } : { all, full: all, partial: [] };
 }
 
-function perMonth(txns: Txn[], ms: string[], pick: (t: Txn) => boolean, val: (t: Txn) => number = (t) => t.amount) {
+function perMonth(txns: Txn[], ms: string[], pick: (t: Txn) => boolean, val: (t: Txn) => number = (t) => t.amount, mOf: (t: Txn) => string = monthOf) {
   const m = new Map(ms.map((k) => [k, 0]));
   const rows: string[] = [];
-  for (const t of txns) if (m.has(monthOf(t)) && pick(t)) { m.set(monthOf(t), (m.get(monthOf(t)) ?? 0) + val(t)); rows.push(t.code); }
+  for (const t of txns) { const k = mOf(t); if (m.has(k) && pick(t)) { m.set(k, (m.get(k) ?? 0) + val(t)); rows.push(t.code); } }
   return { totals: ms.map((k) => m.get(k) ?? 0), rows };
 }
 const avg = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
@@ -159,10 +172,11 @@ export function recurringRecipients(txns: Txn[], rentKES?: number) {
 }
 
 /** Senders of income grouped (for the regular-source fact). */
-function incomeBySender(txns: Txn[], ms: string[], ctx: Ctx) {
+function incomeBySender(txns: Txn[], ms: string[], ctx: Ctx, all: string[]) {
   const by = new Map<string, Txn[]>();
-  for (const t of txns) if (ms.includes(monthOf(t)) && isIncome(t, ctx) && t.party) { const k = t.party.toUpperCase(); by.set(k, [...(by.get(k) ?? []), t]); }
-  return [...by.values()].map((ts) => ({ ts, m: new Set(ts.map(monthOf)).size, total: ts.reduce((s, t) => s + t.amount, 0) }))
+  const pm = (t: Txn) => payMonthOf(t, all);
+  for (const t of txns) if (ms.includes(pm(t)) && isIncome(t, ctx) && t.party) { const k = t.party.toUpperCase(); by.set(k, [...(by.get(k) ?? []), t]); }
+  return [...by.values()].map((ts) => ({ ts, m: new Set(ts.map(pm)).size, total: ts.reduce((s, t) => s + t.amount, 0) }))
     .sort((a, b) => b.m - a.m || b.total - a.total);
 }
 
@@ -193,7 +207,7 @@ export function compute(id: ClaimId, ctx: Ctx): ClaimValue | undefined {
   if (!n) return undefined;
   const label = CLAIMS.find((c) => c.id === id)!.label;
   const base = { id, label, rounding: 100 } as const;
-  const inc = perMonth(txns, ms, (t) => isIncome(t, ctx));
+  const inc = perMonth(txns, ms, (t) => isIncome(t, ctx), undefined, (t) => payMonthOf(t, fm.all));
   const avgInc = roundTo(avg(inc.totals), 100);
   const over = `${n} ${fm.partial.length ? 'full ' : ''}month${n > 1 ? 's' : ''}`;
   const overSw = `miezi ${n}${fm.partial.length ? ' kamili' : ''}`;
@@ -207,7 +221,7 @@ export function compute(id: ClaimId, ctx: Ctx): ClaimValue | undefined {
     case 'avg_income':
       return inc.rows.length ? { ...base, value: avgInc, unit: 'KES', also: [n], rows: inc.rows, display: `${kes(avgInc)} received per month on average over ${over}`, displaySw: `Wastani wa ${kes(avgInc)} kwa mwezi kwa ${overSw}` } : undefined;
     case 'min_income': {
-      const v = roundTo(Math.min(...inc.totals), 100);
+      const v = floorTo(Math.min(...inc.totals), 100);
       return inc.rows.length ? { ...base, value: v, unit: 'KES', also: [n], rows: inc.rows, display: `At least ${kes(v)} received in every one of ${over}`, displaySw: `Angalau ${kes(v)} kila mwezi kwa ${overSw}` } : undefined;
     }
     case 'income_months': {
@@ -217,7 +231,7 @@ export function compute(id: ClaimId, ctx: Ctx): ClaimValue | undefined {
       return inc.rows.length ? { ...base, value: k, unit: 'months', also: [n], rounding: 1, rows: inc.rows, display: `Steady income in ${k} of ${over}`, displaySw: `Kipato thabiti katika miezi ${k} kati ya ${n}` } : undefined;
     }
     case 'regular_payer': {
-      const best = incomeBySender(txns, ms, ctx).filter((x) => x.m >= Math.min(2, n))[0];
+      const best = incomeBySender(txns, ms, ctx, fm.all).filter((x) => x.m >= Math.min(2, n))[0];
       if (!best) return undefined;
       const v = roundTo(best.total / best.m, 100);
       return { ...base, value: v, unit: 'KES', also: [best.m, n], rows: best.ts.map((t) => t.code), display: `One regular sender (name withheld) paid about ${kes(v)} a month, in ${best.m} of ${n} months`, displaySw: `Mlipaji mmoja wa kawaida (jina limefichwa) analipa takriban ${kes(v)} kwa mwezi, katika miezi ${best.m} kati ya ${n}` };
@@ -225,7 +239,7 @@ export function compute(id: ClaimId, ctx: Ctx): ClaimValue | undefined {
     case 'income_source': {
       if (!ctx.incomeLabel) return undefined;
       const L = INCOME_LABELS[ctx.incomeLabel];
-      const best = incomeBySender(txns, ms, ctx).filter((x) => x.m >= Math.min(2, n))[0];
+      const best = incomeBySender(txns, ms, ctx, fm.all).filter((x) => x.m >= Math.min(2, n))[0];
       return { ...base, value: best?.m ?? 0, unit: 'months', also: best ? [best.m, n] : [n], rounding: 1, rows: best?.ts.map((t) => t.code) ?? [], declared: true,
         display: `Main income: ${L.en} (declared by me)${best ? `; from 1 regular sender in ${best.m} of ${n} months` : ''}`,
         displaySw: `Kipato kikuu: ${L.sw} (nimetangaza mwenyewe)${best ? `; kutoka kwa mtumaji mmoja wa kawaida katika miezi ${best.m} kati ya ${n}` : ''}` };
@@ -255,7 +269,7 @@ export function compute(id: ClaimId, ctx: Ctx): ClaimValue | undefined {
       if (!ends.length) return undefined;
       const rows = txns.filter((t) => t.balance != null && ms.includes(monthOf(t))).map((t) => t.code);
       if (id === 'min_end_balance') {
-        const v = roundTo(Math.min(...ends), 100);
+        const v = floorTo(Math.min(...ends), 100);
         return { ...base, value: v, unit: 'KES', also: [ends.length], rows, display: `At least ${kes(v)} left at the end of every one of ${ends.length} months`, displaySw: `Angalau ${kes(v)} kilibaki mwishoni mwa kila mwezi kati ya miezi ${ends.length}` };
       }
       const v = roundTo(avg(ends), 100);
@@ -264,7 +278,7 @@ export function compute(id: ClaimId, ctx: Ctx): ClaimValue | undefined {
     case 'lowest_balance': {
       const bs = txns.filter((t) => t.balance != null);
       if (!bs.length) return undefined;
-      const v = roundTo(Math.min(...bs.map((t) => t.balance!)), 100);
+      const v = floorTo(Math.min(...bs.map((t) => t.balance!)), 100);
       return { ...base, value: v, unit: 'KES', also: [], rows: bs.map((t) => t.code), display: `Balance never fell below about ${kes(v)}`, displaySw: `Salio halikushuka chini ya takriban ${kes(v)}` };
     }
     case 'loan_repayments': {

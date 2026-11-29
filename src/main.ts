@@ -919,6 +919,7 @@ function stmtCheck(): [string, string][] {
   const P = lastParse;
   out.push(['Rows', `${P.rows} read · ${P.completed} completed · ${P.skippedStatus} skipped (failed/reversed status) · ${P.noBalance} without balance · source ${P.source}`]);
   out.push(['Charges', `${P.chargesFolded} folded into their payment · ${P.chargesAlone} kept as own rows · ${P.sharedReceipts} rows sharing a receipt`]);
+  if (P.balancesRepaired) out.push(['Reversals', `${P.balancesRepaired} reversal balance${P.balancesRepaired > 1 ? 's' : ''} printed off the running balance; neighbours agree, so the running balance is used`]);
   const kinds: Record<string, number> = {};
   for (const t of txns) kinds[t.kind] = (kinds[t.kind] ?? 0) + 1;
   out.push(['Kinds', Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(' · ')]);

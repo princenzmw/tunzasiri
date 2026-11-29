@@ -4,3 +4,9 @@ dist
 .env.local
 *.local
 .firebase/
+
+# never commit real statements or private data
+private-data/
+private-tmp/
+*real*.pdf
+*.password

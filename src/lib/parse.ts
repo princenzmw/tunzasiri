@@ -178,7 +178,13 @@ export function classify(details: string, direction: 'in' | 'out'): { kind: Kind
   if (/deposit of funds at agent|agent deposit|cash deposit/i.test(d) && direction === 'in') return k('deposit');
   if (/withdrawal|withdraw/i.test(d) && direction === 'out') return k('withdraw');
   if (/airtime|bundle/i.test(d) && direction === 'out') return k('airtime', 'Airtime');
-  if (direction === 'in' && /business payment from|salary payment|b2c payment|promotion payment/i.test(d)) return k(BANK.test(party) ? 'bank_in' : /promotion payment/i.test(d) ? 'other' : 'business_in');
+  // Salary is income even when an employer or sponsor pays it through a bank's bulk-pay service ("Salary Payment from 123 - X BANK").
+  if (direction === 'in' && /salary payment/i.test(d)) return k('business_in');
+  if (direction === 'in' && /business payment from|b2c payment|promotion payment/i.test(d)) return k(BANK.test(party) ? 'bank_in' : /promotion payment/i.test(d) ? 'other' : 'business_in');
+  // Money in from another bank or network wallet (Offnet B2C) is a transfer in, often the user's own: opt-in like bank money.
+  if (direction === 'in' && /offnet b2c/i.test(d)) return k('bank_in');
+  // A customer paying the user's Pochi la Biashara / small-business number.
+  if (direction === 'in' && /small business payment|pochi/i.test(d)) return k('received');
   if (direction === 'in' && /funds received from|received from|transfer from/i.test(d)) return k(BANK.test(party) && !/\*{2,}|\d{6,}/.test(side) ? 'bank_in' : 'received');
   if (direction === 'out' && /pay ?bill/i.test(d)) return k('paybill');
   if (direction === 'out' && /merchant payment|buy goods|till|small business|pochi|micro sme/i.test(d)) return k('till');
@@ -187,8 +193,8 @@ export function classify(details: string, direction: 'in' | 'out'): { kind: Kind
 }
 
 /** Counts from the last statement parse (no names, numbers or details): shown in the ?diag Statement check. */
-export interface ParseStats { rows: number; completed: number; skippedStatus: number; chargesFolded: number; chargesAlone: number; sharedReceipts: number; noBalance: number; source: 'columns' | 'text' | 'none' }
-export let lastParse: ParseStats = { rows: 0, completed: 0, skippedStatus: 0, chargesFolded: 0, chargesAlone: 0, sharedReceipts: 0, noBalance: 0, source: 'none' };
+export interface ParseStats { rows: number; completed: number; skippedStatus: number; chargesFolded: number; chargesAlone: number; sharedReceipts: number; noBalance: number; balancesRepaired: number; source: 'columns' | 'text' | 'none' }
+export let lastParse: ParseStats = { rows: 0, completed: 0, skippedStatus: 0, chargesFolded: 0, chargesAlone: 0, sharedReceipts: 0, noBalance: 0, balancesRepaired: 0, source: 'none' };
 
 interface RawRow { code: string; date: string; hh: string; mm: string; ss?: string; details: string; status: string; amount: number; balance: number; raw: string; pos: number }
 
@@ -217,7 +223,7 @@ function rowsFrom(text: string): { rows: RawRow[]; source: ParseStats['source'] 
 /** Parse statement text. Charge rows fold into the payment with the same receipt (as an SMS shows the fee). */
 export function parseStatement(text: string): Txn[] {
   const { rows, source } = rowsFrom(text);
-  const st: ParseStats = { rows: rows.length, completed: 0, skippedStatus: 0, chargesFolded: 0, chargesAlone: 0, sharedReceipts: 0, noBalance: 0, source };
+  const st: ParseStats = { rows: rows.length, completed: 0, skippedStatus: 0, chargesFolded: 0, chargesAlone: 0, sharedReceipts: 0, noBalance: 0, balancesRepaired: 0, source };
   const out: Txn[] = [];
   const charges: { r: RawRow; t: Txn }[] = [];
   const byCode = new Map<string, Txn[]>();
@@ -250,10 +256,33 @@ export function parseStatement(text: string): Txn[] {
     }
     st.chargesAlone++; out.push(t);
   }
-  lastParse = st;
   // Statement order is the truth for ties: newest first on Safaricom statements, so reverse to chronological.
   out.sort((a, b) => (a as any).pos - (b as any).pos);
-  return sortTxns(chronological(out));
+  const sorted = sortTxns(chronological(out));
+  st.balancesRepaired = repairReversalBalances(sorted);
+  lastParse = st;
+  return sorted;
+}
+
+/**
+ * Safaricom prints some reversals ("Pay Utility Reversal") with a balance that is not the running balance, while
+ * the next row carries on from previous balance + reversal amount. Only for reversal rows, and only when the
+ * neighbours prove it (previous + amount links to the next row exactly), the reversal's balance is set to the
+ * running one. Any other broken link stays broken, so an edited figure elsewhere is still caught.
+ */
+export function repairReversalBalances(t: Txn[]): number {
+  const signed = (x: Txn) => (x.direction === 'in' ? x.amount : -(x.amount + x.fee));
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.011;
+  let n = 0;
+  for (let i = 1; i < t.length; i++) {
+    const r = t[i], p = t[i - 1];
+    if (r.kind !== 'reversal' || r.balance == null || p.balance == null) continue;
+    const run = p.balance + signed(r);
+    if (near(run, r.balance)) continue;
+    const nx = t[i + 1];
+    if (nx && nx.balance != null && near(run + signed(nx), nx.balance)) { r.balance = Math.round(run * 100) / 100; n++; }
+  }
+  return n;
 }
 
 /** "Statement Period: 28 Jan 2026 - 28 Nov 2026" → ISO dates, when the header is present. */
