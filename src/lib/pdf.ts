@@ -28,21 +28,28 @@ export function pagesToText(pages: PdfItem[][]): string {
     const l = score(text);
     const useLayout = l.n > 0 && (l.breaks <= p.breaks || p.n < l.n * 0.9);
     lastLayout = { ...stats, mode: useLayout ? 'layout' : 'text', layoutBreaks: l.breaks, textBreaks: p.breaks };
-    if (useLayout) return headerLines(plain) + text;
-    return plain;
+    if (useLayout) return headerLines(pages[0]) + text;
+    return headerLines(pages[0]) + plain;
   }
   lastLayout = { ...stats, mode: 'text', textBreaks: p.breaks };
-  return plain;
+  return headerLines(pages[0]) + plain;
 }
 
 /**
  * The rebuilt table drops page headers, so the two holder lines (Customer Name, Mobile Number) are carried over from
  * page 1 for the on-device account-holder fact. They stay in this tab; only masked forms ever reach a proof.
+ * Read from positions, not reading order: Safaricom prints each value a point higher than its label.
  */
-function headerLines(plain: string): string {
-  const head = plain.slice(0, 6000);
-  const n = head.match(/Customer\s*Name\s*:?[ \t]*(.+?)(?=\s+(?:Mobile\s*Number|Email\s*Address|Statement\s*Period|Request\s*Date)\b|\s*\n|$)/i)?.[1]?.trim();
-  const p = head.match(/Mobile\s*Number\s*:?\s*(\+?[\d*][\d* ]{7,16}[\d*])/i)?.[1]?.trim();
+export function headerLines(page: PdfItem[] | undefined): string {
+  if (!page) return '';
+  const near = (label: RegExp) => {
+    const l = page.find((i) => label.test(i.s));
+    if (!l) return undefined;
+    const inline = l.s.replace(label, '').replace(/^\s*:?\s*/, '').trim();
+    if (inline) return inline;
+    return page.filter((i) => i !== l && i.x > l.x + 5 && Math.abs(i.y - l.y) <= Math.max(3, l.h * 0.6)).sort((a, b) => a.x - b.x).map((i) => i.s.trim()).join(' ').trim() || undefined;
+  };
+  const n = near(/customer\s*name\s*:?/i), p = near(/mobile\s*number\s*:?/i);
   return (n ? `Customer Name: ${n}\n` : '') + (p ? `Mobile Number: ${p}\n` : '');
 }
 
