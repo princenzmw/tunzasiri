@@ -550,7 +550,7 @@ async function build(quiet = false) {
   const thin = (id: ClaimId) => id === 'min_end_balance' && (all.find((c) => c.id === id)?.value ?? 0) < 500;
   typicalNow = typicalFor(requester, ctx).filter((id) => have0.has(id) && !thin(id));
   // The AI sees fact names only, and never the user-confirmed ones (rent recipient, declared facts): those are the user's call.
-  const aiFacts = all.filter((c) => !USER_CONFIRMED.has(c.id) && !ALWAYS.has(c.id));
+  const aiFacts = all.filter((c) => !USER_CONFIRMED.has(c.id) && c.id !== 'account_holder'); // the holder is always sealed, never an AI choice
   const aiTypical = typicalNow.filter((id) => !USER_CONFIRMED.has(id));
   const confirmed = typicalNow.filter((id) => USER_CONFIRMED.has(id));
   ids = identifiers(txns);
@@ -679,7 +679,7 @@ function renderProof() {
         : 'Not found in this statement';
       return `<li class="fact off disabled"><label><input type="checkbox" disabled /><span class="box" aria-hidden="true"></span><span class="fact-txt"><small>${esc(d.label)}</small><span class="muted">${why}</span></span></label></li>`;
     }
-    const badge = d.id === 'account_holder' ? HOLDER_BADGE : c ? BADGE[c.badge] : undefined;
+    const badge = d.id === 'account_holder' ? (/as printed/.test(v.display) ? HOLDER_BADGE : undefined) : c ? BADGE[c.badge] : undefined;
     const locked = ALWAYS.has(d.id);
     const reason = reasons.get(d.id);
     return `<li class="fact ${on ? 'on' : 'off'}"><label>
@@ -1109,12 +1109,12 @@ function verdictHtml(r: VerifyResult, rec: Awaited<ReturnType<typeof lookupProof
   }
   const p = r.proof!;
   return `<div class="verdict ok"><span class="v-ic">${icon('check')}</span><div><b>Unchanged since issued</b><p>Every figure matches Proof ID <span class="mono">${shortHash(r.hash!)}</span>.</p></div></div>
-    <ul class="facts r-facts">${p.claims.map((c) => `<li class="fact on"><span class="tick" aria-hidden="true">${icon('check')}</span><span class="fact-txt"><small>${esc(c.label)}</small><span class="val">${esc(c.text)}</span></span>${c.id === 'account_holder' ? '<span class="badge header">From statement header</span>' : c.badge === 'unconfirmed' ? '<span class="badge bad">Unconfirmed</span>' : c.badge === 'declared' ? '<span class="badge declared">Declared by sender</span>' : ''}</li>`).join('')}${p.claims.some((c) => c.id === 'account_holder') ? '' : `<li class="fact off"><span class="tick" aria-hidden="true">${icon('info')}</span><span class="fact-txt"><small>Account holder</small><span class="val muted">Account holder: not included (older proof)</span></span></li>`}</ul>
+    <ul class="facts r-facts">${p.claims.map((c) => `<li class="fact on"><span class="tick" aria-hidden="true">${icon('check')}</span><span class="fact-txt"><small>${esc(c.label)}</small><span class="val">${esc(c.text)}</span></span>${c.id === 'account_holder' ? (/as printed/.test(c.text) ? '<span class="badge header">From statement header</span>' : '') : c.badge === 'unconfirmed' ? '<span class="badge bad">Unconfirmed</span>' : c.badge === 'declared' ? '<span class="badge declared">Declared by sender</span>' : ''}</li>`).join('')}${p.claims.some((c) => c.id === 'account_holder') ? '' : `<li class="fact off"><span class="tick" aria-hidden="true">${icon('info')}</span><span class="fact-txt"><small>Account holder</small><span class="val muted">Account holder: not included (older proof)</span></span></li>`}</ul>
     <p class="callout holder-check">${icon('idcard')}<span><b>Check this matches the ID and phone number of the person who sent it.</b> The name and number are masked as printed on the statement header.</span></p>
     <dl class="r-meta"><div><dt>Prepared for</dt><dd>${esc(p.requester.label)}</dd></div><div><dt>Issued</dt><dd>${esc(p.issued)}</dd></div>
       <div><dt>Balance chain</dt><dd>${p.integrity.chainBreaks ? (breakKind(p.integrity.chainBreaks, p.integrity.chainChecked) === 'unread' ? `<span class="badge warn">${p.integrity.chainBreaks} row(s) not fully read</span>` : `<span class="badge bad">${p.integrity.chainBreaks} break(s)</span>`) : `Intact · ${p.integrity.transactions} transactions`}</dd></div>
       <div><dt>Registry</dt><dd id="regLine">${regLine || '…'}</dd></div></dl>
-    <p class="fine honest">This confirms the card was not edited after TunzaSiri issued it, not that Safaricom certified the underlying SMS.</p>`;
+    <p class="fine honest">This confirms the card was not edited after TunzaSiri issued it. It is not a Safaricom certificate: statements are not digitally signed for third parties, so a statement forged from scratch can't be detected. Matching the account holder to the sender's ID and phone is your check.</p>`;
 }
 
 async function showRecipient(code: string) {

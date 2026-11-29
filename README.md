@@ -2,7 +2,7 @@
 
 **Live:** https://tunzasiri.web.app · Synthetic demo: https://tunzasiri.web.app/?demo
 
-**TunzaSiri** ("keep the secret" in Swahili) turns an M-Pesa statement PDF or SMS confirmations into a minimal, verifiable financial proof for one requester (landlord, lender/SACCO, employer, or someone else) without handing over the full statement.
+**TunzaSiri** ("keep the secret" in Swahili) turns an M-Pesa statement PDF or SMS confirmations into a minimal, verifiable financial proof for one requester (landlord, lender/SACCO, employer, or someone else) without handing over the full statement. Every proof also seals the masked account holder from the statement header (for example `A**** W******, 07*****512`), so the recipient can match it to the sender's ID and phone.
 
 In Kenya, renting a flat, joining a SACCO or confirming income often means forwarding six months of raw M-Pesa PDFs: everyone you pay, clinic visits, church or mosque giving, betting and family support. Kenya's Data Protection Act (2019) asks for data minimisation; TunzaSiri gives individuals a tool to enforce it themselves.
 
@@ -61,7 +61,7 @@ The user picks **Auto Hybrid** (default), **On-Device Only** or **Offline Rules*
 ```bash
 npm install
 npm run dev     # Chrome with Gemini Nano enabled for the on-device path
-npm test        # 250 Vitest tests: parsers (incl. synthetic Safaricom-layout PDFs and a heavy-services user), every service pattern, ordering, claims, zero-figure payloads, placeholders, routing, codec, tamper
+npm test        # 261 Vitest tests: account-holder masking, parsers (incl. synthetic Safaricom-layout PDFs and a heavy-services user), every service pattern, ordering, claims, zero-figure payloads, placeholders, routing, codec, tamper
 npm run build   # type check + production bundle + service worker
 ```
 Demo URL parameters (synthetic data): `/?demo`, `/?demo=lender&statement`, `/?demo=employer`, `/?demo&tamper`, `/?demo&seal`, `/?demo&note`, `/?nonano` (behave as a device without Nano), `/?mode=rules|device|auto`.
@@ -75,6 +75,7 @@ Deploy: `npm run build && firebase deploy --only hosting,firestore:rules`
 - `src/lib/kinds.ts`: plumbing for Fuliza, Pochi la Biashara, M-Shwari and KCB M-Pesa rows (placeholders until real row labels are confirmed; no guessed formats)
 - `src/lib/pdf.ts`: client-side PDF reading with password support; picks the layout or plain reading, whichever balances chain
 - `scripts/make-statement-fixture.py`: builds the synthetic multi-page Safaricom-layout test statements in `test/fixtures/`
+- `src/lib/holder.ts`: the account holder from the statement header (PDF positions or pasted text), masked on the device (`A**** W******`, `07*****512` from any 07/01, 254 or +254 format); only masked values reach a proof
 - `src/lib/proof.ts`: requester presets (adjusted to how rent is paid), 14 computed and 3 declared claims, kept-private counters; income is grouped by pay month (money that lands on the 25th or later counts for the next month, so a stipend paid on 28 Feb is March's); "at least" figures round down; average income counts only recurring sources (a payer who paid in at least 6 of every 10 full months with steady amounts; money from a person counts net of what went back to them); one-off business payments and other money from people are shown as a separate "Other money in" fact and count only when opted in; an optional declared monthly income is shown beside the computed figure, marked consistent (within 15%) or different, and never replaces it
 - `src/lib/verify.ts`: figure and leak checks, balance chain, canonical SHA-256, compact QR/link codec
 - `src/lib/ai.ts`: hybrid routing, zero-figure payloads, placeholder cover notes, timeouts
@@ -83,6 +84,7 @@ Deploy: `npm run build && firebase deploy --only hosting,firestore:rules`
 - `sw.template.js`, `vite.config.ts`, `public/manifest.webmanifest`: PWA, offline shell, share target
 
 ## Limits, stated plainly
+- Every proof seals the account holder printed on the statement header, masked on the device (initials, phone `07*****512`); the recipient matches it against the sender's ID and phone. Safaricom statements are not digitally signed for third parties, so a statement forged from scratch can't be detected; edits to a real one show up as balance-chain breaks.
 - Gemini Nano in the browser needs desktop Chrome with enough disk and memory; phones use cloud assist or rules.
 - Cloud assist uses the Gemini Developer API free tier, where Google may review prompts. This is why prompts carry no personal data. Cloud assist is intended for users 18+ outside the EEA, UK and Switzerland.
 - The share target works on Android Chrome/Edge/Samsung Internet with the app installed; iOS users open the PDF from the page.
