@@ -25,7 +25,7 @@ OUT = Path(__file__).resolve().parent.parent / 'test' / 'fixtures'
 
 def receipt(rng: random.Random, when: datetime) -> str:
     # Real receipts are 10 characters, letters first; the leading letters move with the date.
-    return 'T' + 'ABCDEFGHJKL'[when.month - 1] + ''.join(rng.choices(string.ascii_uppercase + string.digits, k=8))
+    return 'T' + 'ABCDEFGHJKLM'[when.month - 1] + ''.join(rng.choices(string.ascii_uppercase + string.digits, k=8))
 
 def masked(rng):
     return f"07{rng.randint(10,99)}****{rng.randint(100,999)}"

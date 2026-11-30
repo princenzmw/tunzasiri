@@ -7,7 +7,7 @@
   "scope": "/",
   "display": "standalone",
   "background_color": "#0a1412",
-  "theme_color": "#12212E",
+  "theme_color": "#0a1412",
   "categories": [
     "finance",
     "productivity"
@@ -49,8 +49,6 @@
     "method": "POST",
     "enctype": "multipart/form-data",
     "params": {
-      "title": "title",
-      "text": "text",
       "files": [
         {
           "name": "statement",

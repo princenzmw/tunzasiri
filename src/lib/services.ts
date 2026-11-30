@@ -25,7 +25,7 @@ export type Category =
 export type SpendType = 'send_money' | 'pochi' | 'till' | 'paybill' | 'utility' | 'tv_internet' | 'school' | 'health' | 'statutory'
   | 'betting' | 'airtime' | 'cash' | 'abroad' | 'religion';
 
-export const LENDER = /hustler fund|\btala\b|\bbranch\b|zenka|okash|timiza|m-?kopa|lipa mdogo mdogo|watu (credit|simu)|\bmogo\b|zash|kashway|haraka loans|\bhelb\b|okoa jahazi|eazzy ?loan|stawi|letshego|ngao credit|platinum credit|\bloans?\b|lending|\bmkopo\b/i;
+export const LENDER = /hustler fund|\btala\b|\bbranch (?:international|microfinance|finance|loan)\b|zenka|okash|timiza|m-?kopa|lipa mdogo mdogo|watu (credit|simu)|\bmogo\b|zash|kashway|haraka loans|\bhelb\b|okoa jahazi|eazzy ?loan|stawi|letshego|ngao credit|platinum credit|\bloans?\b|lending|\bmkopo\b/i;
 export const BETTING = /sportpesa|betika|odibets|mozzart|betway|1xbet|22bet|shabiki|bangbet|betlion|helabet|kwikbet|sportybet|cheza|dafabet|melbet|pepeta|\bbet\b|\bbetting\b|lotto|jackpot|casino|aviator/i;
 export const REMIT = /worldremit|western union|moneygram|remitly|sendwave|mukuru|taptap|lemfi|\bnala\b|transferwise|\bwise\b|dahabshiil|amal express|ria money|\bxoom\b|international/i;
 export const MMF = /ziidi|money market|\bmmf\b|cic asset|sanlam invest|etica|cytonn|britam (mmf|asset)|old mutual invest|ndovu|arvocap|lock savings|m-?shwari|kcb m-?pesa/i;
@@ -65,7 +65,7 @@ export const SERVICES: Service[] = [
   S('chg_merchant', 'Charges', 'Buy Goods / Pochi charge', 'out', /(merchant|buy goods|small business|pochi).*charge/i, 'charge', 'charge', 'Pay Merchant Charge', 2),
   S('chg_unreg', 'Charges', 'Send to unregistered user charge', 'out', /unregistered.*charge/i, 'charge', 'charge', 'Customer Send Money To Unregistered User Charge', 50),
   S('chg_fuliza', 'Charges', 'Fuliza access fee / interest', 'out', /\b(od|overdraft|fuliza)\b.*(interest|access fee|daily fee|charge)\s*$/i, 'charge', 'charge', 'Overdraft Access Fee Charge', 10, { party: 'Fuliza' }),
-  S('chg_other', 'Charges', 'Other charge', 'out', /\b(charges?|fee)\s*$/i, 'charge', 'charge', 'M-PESA Global Transaction Fee', 30),
+  S('chg_other', 'Charges', 'Other charge', 'out', /^(?!.*(?:pay ?bill|merchant|customer transfer)).*\b(charges?|fee)\s*$/i, 'charge', 'charge', 'M-PESA Global Transaction Fee', 30),
   // Reversals.
   S('rev_utility', 'Reversals', 'Pay Utility reversal', 'in', /pay utility reversal/i, 'reversal', 'reversal', 'Pay Utility Reversal by M-PESA', 150),
   S('rev_send_in', 'Reversals', 'Send Money reversal (back to me)', 'in', /reversal|reversed/i, 'reversal', 'reversal', 'Send Money Reversal via API', 500),

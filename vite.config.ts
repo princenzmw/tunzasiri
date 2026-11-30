@@ -8,7 +8,7 @@ function serviceWorker(): Plugin {
     apply: 'build',
     generateBundle(_opts, bundle) {
       // The PDF reader (pdf.js + its 1.27 MB worker) is cached lazily on first PDF open, not precached.
-      const lazy = /^assets\/(pdf\.worker|pdf-)/;
+      const lazy = /^assets\/(pdf\.worker|pdf-|sdk-)/;
       const files = Object.keys(bundle).filter((f) => !lazy.test(f) && (
         /\.(js|mjs|css)$/.test(f) ||
         /-latin-(wght|opsz)-(normal|italic).*\.woff2$/.test(f) ||

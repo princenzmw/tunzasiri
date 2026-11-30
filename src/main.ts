@@ -432,7 +432,7 @@ function setRequester(id: RequesterId) {
   requester = id;
   $$('.preset').forEach((b) => { const on = b.dataset.id === id; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
   $('#asks').textContent = preset().asks;
-  $('#rentF').hidden = id !== 'landlord' && id !== 'custom';
+  $('#rentF').hidden = id !== 'landlord';
   $('#loanF').hidden = id !== 'lender';
   $('#rentHow').hidden = id !== 'landlord';
   $('#incF').hidden = id === 'custom';
@@ -573,7 +573,7 @@ async function build(quiet = false) {
   if (r !== undefined && configured) {
     const input: PickInput = { requester: preset().label, request: req, facts: aiFacts, typical: aiTypical, sendRequest: requester === 'custom' };
     let allowRequest = true;
-    if (r === InferenceMode.ONLY_IN_CLOUD && input.sendRequest && scrubRequest(req) && !cloudRequestOk) allowRequest = await confirmRequest(input);
+    if (r !== InferenceMode.ONLY_ON_DEVICE && input.sendRequest && scrubRequest(req) && !cloudRequestOk) allowRequest = await confirmRequest(input);
     if (!allowRequest) input.request = '';
     const onDevice = r !== InferenceMode.ONLY_IN_CLOUD;
     const coldNano = onDevice && nanoWarmState() !== 'warm';
@@ -697,7 +697,7 @@ function renderProof() {
     const locked = ALWAYS.has(d.id);
     const reason = why.per.get(d.id);
     return `<li class="fact ${on ? 'on' : 'off'}"><label>
-      ${sealed ? '' : `<input type="checkbox" data-claim="${d.id}" ${on ? 'checked' : ''} ${locked ? 'disabled' : ''} aria-describedby="fx-${d.id}" />`}
+      ${sealed ? '' : `<input type="checkbox" data-claim="${d.id}" ${on ? 'checked' : ''} ${locked ? 'disabled' : ''}  />`}
       ${sealed ? `<span class="tick" aria-hidden="true">${icon('check')}</span>` : '<span class="box" aria-hidden="true"></span>'}
       <span class="fact-txt" id="fx-${d.id}"><small>${esc(d.label)}${locked && !sealed ? ' · always included' : ''}</small>
       <span class="val">${esc(c?.final ?? v.display)}</span>
@@ -1218,7 +1218,7 @@ function wire() {
   $$('.preset').forEach((b) => (b.onclick = () => setRequester(b.dataset.id as RequesterId)));
   $('.presets').addEventListener('keydown', (e) => radioKeys(e as KeyboardEvent, '.preset', (b) => setRequester(b.dataset.id as RequesterId)));
   $('#payloadLink').onclick = showPayload;
-  $('#payloadDlg').onclick = showPayload;
+  $('#payloadDlg').onclick = () => { ($('#aiDlg') as HTMLDialogElement).close(); showPayload(); };
   $('#aiSettings').onclick = openAiSettings;
   $('#ctaStart').onclick = (e) => { e.preventDefault(); goTo('#s1', '.preset[aria-checked="true"]'); };
   $('#ctaDemo').onclick = (e) => busy(e.currentTarget as HTMLButtonElement, tryDemo, 'Building…');
@@ -1238,7 +1238,13 @@ function wire() {
     toast(`Changed one salary from ${f(r.from)} to ${f(r.to)}. Build to watch the balance check catch it.`);
   };
   $('#clear').onclick = () => {
-    $<HTMLTextAreaElement>('#sms').value = ''; txns = []; proof = undefined; sealed = false;
+    $<HTMLTextAreaElement>('#sms').value = '';
+    txns = []; all = []; holder = { source: 'none' }; checked = []; ids = [];
+    chain = { checked: 0, breaks: [] }; rentParties = new Set(); pickCache = undefined; coverText = '';
+    proof = undefined; sealed = false; pendingPdf = undefined;
+    $('#pwRow').hidden = true; $<HTMLInputElement>('#pdfPw').value = '';
+    $('#incOpts').hidden = true; $('#incOpts').innerHTML = '';
+    $('#rentPick').hidden = true; $('#rentPick').innerHTML = '';
     $('#results').hidden = true; $('#loaded').textContent = ''; $('#parsed').textContent = '';
   };
   $<HTMLTextAreaElement>('#sms').addEventListener('input', debounce(() => loadText($<HTMLTextAreaElement>('#sms').value, 'Pasted text'), 400));
