@@ -10,3 +10,7 @@ private-data/
 private-tmp/
 *real*.pdf
 *.password
+
+__pycache__/
+.env.*
+!.env.example

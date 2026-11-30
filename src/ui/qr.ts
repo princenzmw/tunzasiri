@@ -17,7 +17,7 @@ export function qrSvg(text: string, label = 'QR code', opts: { px?: number; maxP
   const s = n + m * 2;
   const k = qrScale(s, opts.px, opts.maxPx);
   const size = k ? ` width="${s * k}" height="${s * k}" style="width:${s * k}px;height:${s * k}px" data-module-px="${k}"` : '';
-  return `<svg class="qr" viewBox="0 0 ${s} ${s}"${size} role="img" aria-label="${label}" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg" data-modules="${n}"><rect width="${s}" height="${s}" fill="#fff"/><path d="${d}" fill="#0b1513"/></svg>`;
+  return `<svg class="qr" viewBox="0 0 ${s} ${s}"${size} role="img" aria-label="${label.replace(/[&<>"\']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!))}" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg" data-modules="${n}"><rect width="${s}" height="${s}" fill="#fff"/><path d="${d}" fill="#0b1513"/></svg>`;
 }
 
 /** Whole CSS pixels per module: the smallest scale reaching `px`, but never wider than `maxPx` (then the largest that fits). */

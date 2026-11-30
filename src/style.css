@@ -1,7 +1,7 @@
 /* TunzaSiri: warm paper + deep emerald, gold seal accents. Fraunces for display, Inter for UI. */
 :root {
   --bg: #f6f3ec; --bg2: #efeadf; --surface: #fffdf9; --surface2: #f8f5ee; --ink: #10201c; --ink2: #2b3c37; --muted: #5a6a65;
-  --line: #e3ddcf; --line2: #d4ccbb; --brand: #0d6b52; --brand-ink: #ffffff; --brand-soft: #e2f1ea; --gold: #a8762a; --gold-soft: #f6ead2;
+  --line: #e3ddcf; --line2: #d4ccbb; --brand: #0d6b52; --brand-ink: #ffffff; --brand-soft: #e2f1ea; --gold: #875d1b; --gold-soft: #f6ead2;
   --cloud: #2c58c4; --cloud-soft: #e6edfc; --ok: #0d7350; --ok-soft: #e0f3ea; --warn: #965400; --warn-soft: #fbefd9; --bad: #b42318; --bad-soft: #fdeceb;
   --shadow: 0 1px 2px rgb(16 32 28 / 5%), 0 8px 24px -12px rgb(16 32 28 / 18%); --shadow-lg: 0 2px 4px rgb(16 32 28 / 6%), 0 24px 48px -20px rgb(16 32 28 / 28%);
   --r: 18px; --r-sm: 12px; --focus: 0 0 0 3px var(--bg), 0 0 0 5px var(--brand);
@@ -41,7 +41,7 @@ code { font-family: var(--mono); font-size: 0.88em; background: var(--surface2);
 .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 [hidden] { display: none !important; }
-:focus-visible { outline: none; box-shadow: var(--focus) !important; }
+:focus-visible { outline: 2px solid transparent; outline-offset: 2px; box-shadow: var(--focus) !important; }
 .btn:focus-visible, .chip:focus-visible, .preset:focus-visible, .seg-btn:focus-visible, .icon-btn:focus-visible, .brand:focus-visible { transition: none; }
 .skip { position: absolute; left: 12px; top: -60px; z-index: 50; background: var(--brand); color: var(--brand-ink); padding: 10px 16px; border-radius: 10px; font-weight: 600; }
 .skip:focus { top: 12px; }
@@ -115,14 +115,14 @@ main { max-width: 1180px; margin: 0 auto; padding: clamp(20px, 4vw, 44px) clamp(
 .step .hint { margin-top: 4px; }
 
 .presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
-.preset { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 96px; padding: 14px; text-align: left; border-radius: 14px; border: 1.5px solid var(--line); background: var(--surface2); color: var(--ink); cursor: pointer; font: inherit; transition: border-color .2s, background .2s, transform .2s, box-shadow .2s; }
+.preset { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 96px; padding: 14px; text-align: left; border-radius: 14px; border: 1.5px solid var(--line); background: var(--surface2); color: var(--ink); cursor: pointer; font: inherit; transition: transform .15s; }
 .preset .ic { width: 24px; height: 24px; color: var(--muted); margin-bottom: 4px; transition: color .2s; }
 .preset b { font-size: 0.95rem; } .preset small { color: var(--muted); font-size: 0.8rem; font-style: italic; }
 .preset:hover { border-color: var(--line2); transform: translateY(-1px); }
 .preset.on { border-color: var(--brand); background: var(--brand-soft); box-shadow: 0 0 0 3px color-mix(in oklab, var(--brand) 14%, transparent); }
 .preset.on .ic { color: var(--brand); }
 
-.fields { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
+.fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-top: 16px; }
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 0.85rem; font-weight: 600; color: var(--ink2); min-width: 180px; }
 .field em { font-weight: 400; color: var(--muted); font-style: normal; }
 .field.grow { flex: 1 1 280px; }

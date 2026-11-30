@@ -124,7 +124,7 @@ export interface Proof {
 /** Stable JSON: sorted keys, so the same proof always hashes the same. */
 export function canonical(x: unknown): string {
   if (Array.isArray(x)) return '[' + x.map(canonical).join(',') + ']';
-  if (x && typeof x === 'object') return '{' + Object.keys(x).sort().map((k) => JSON.stringify(k) + ':' + canonical((x as any)[k])).join(',') + '}';
+  if (x && typeof x === 'object') return '{' + Object.keys(x).filter((k) => (x as any)[k] !== undefined).sort().map((k) => JSON.stringify(k) + ':' + canonical((x as any)[k])).join(',') + '}';
   return JSON.stringify(x);
 }
 
@@ -140,9 +140,33 @@ export const shortHash = (h: string) => 'TS-' + h.slice(0, 4).toUpperCase() + '-
 
 export interface VerifyResult { ok: boolean; hash?: string; reason?: string; proof?: Proof }
 
+const VALID_BADGES = new Set<Badge>(['verified', 'mismatch', 'leak', 'no_figures', 'unconfirmed', 'declared']);
+const VALID_REQUESTERS = new Set<RequesterId>(['landlord', 'lender', 'employer', 'custom']);
+function isValidProof(p: unknown): p is Proof {
+  if (!p || typeof p !== 'object') return false;
+  const x = p as Record<string, unknown>;
+  if (x.v !== 1 || x.app !== 'TunzaSiri') return false;
+  if (typeof x.issued !== 'string' || !/^20\d{2}-\d{2}-\d{2}$/.test(x.issued)) return false;
+  if (typeof x.sourceCommitment !== 'string' || x.sourceCommitment.length > 128) return false;
+  const req = x.requester as Record<string, unknown> | undefined;
+  if (!req || typeof req !== 'object' || !VALID_REQUESTERS.has(req.type as RequesterId) || typeof req.label !== 'string') return false;
+  if (!Array.isArray(x.claims) || x.claims.length > 25) return false;
+  for (const c of x.claims) {
+    if (!c || typeof c !== 'object') return false;
+    const item = c as Record<string, unknown>;
+    if (typeof item.id !== 'string' || typeof item.label !== 'string' || typeof item.text !== 'string' || typeof item.unit !== 'string') return false;
+    if (typeof item.value !== 'number' || !Number.isFinite(item.value) || !VALID_BADGES.has(item.badge as Badge)) return false;
+  }
+  const integ = x.integrity as Record<string, unknown> | undefined;
+  if (!integ || typeof integ !== 'object') return false;
+  return Number.isInteger(integ.transactions) && (integ.transactions as number) >= 0
+    && Number.isInteger(integ.chainChecked) && (integ.chainChecked as number) >= 0
+    && Number.isInteger(integ.chainBreaks) && (integ.chainBreaks as number) >= 0;
+}
+
 /** Recipient side: does a proof object match its stated hash? */
 export async function verifyProof(proof: Proof | undefined, hash: string | undefined): Promise<VerifyResult> {
-  if (!proof || !hash || !/^[0-9a-f]{64}$/.test(hash)) return { ok: false, reason: 'Not a TunzaSiri proof.' };
+  if (!isValidProof(proof) || !hash || !/^[0-9a-f]{64}$/.test(hash)) return { ok: false, reason: 'Not a TunzaSiri proof.' };
   const h = await proofHash(proof);
   return h === hash ? { ok: true, hash, proof } : { ok: false, hash: h, reason: 'The proof was changed after it was issued (it no longer matches its Proof ID).', proof };
 }
@@ -167,7 +191,7 @@ export async function verifyExport(input: string): Promise<VerifyResult> {
 // raw-deflates and base64url-encodes. sha256(canonical(decoded)) equals the original hash, so the recipient can
 // verify fully offline. The link puts it in the URL fragment (#v=...), which browsers never send to a server.
 export const MAX_COMPACT = 4096;
-const b64u = (u: Uint8Array) => btoa(String.fromCharCode(...u)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const b64u = (u: Uint8Array) => { let bin = ''; for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 const unb64u = (s: string) => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
 export const MAX_INFLATED = 16384; // a 4 KB code can never legitimately inflate beyond this (guards against zip bombs)
 

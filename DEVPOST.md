@@ -111,7 +111,7 @@ Hybrid AI isn't only about where the model runs; it's about what the model needs
 6. Click **Draft note** (English or Kiswahili) after sealing; **WhatsApp** then carries the note and the link.
 
 ## Try it
-- Live app: https://tunzasiri.web.app (instant synthetic demo: https://tunzasiri.web.app/?demo)
+- Live app: https://tunzasiri.web.app (instant synthetic demo: https://tunzasiri.web.app/?demo=landlord&statement)
 - Public repository: https://github.com/princenzmw/tunzasiri (Apache-2.0)
 
 TunzaSiri: keep your secrets, share the proof.

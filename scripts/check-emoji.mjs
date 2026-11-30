@@ -2,6 +2,7 @@
 // Typographic characters (•, →, –, ·, █ redaction, ▍ caret) are allowed; icons in the UI are SVG (src/ui/icons.ts).
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 export const EMOJI = /[\p{Extended_Pictographic}\u{FE0F}\u{20E3}\u{1F1E6}-\u{1F1FF}\u2713\u2714\u2715\u2716\u2717\u2718]/u;
 const walk = (d) => readdirSync(d).flatMap((f) => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : [p]; });
 export function findEmoji(root = process.cwd()) {
@@ -14,7 +15,7 @@ export function findEmoji(root = process.cwd()) {
   }
   return hits;
 }
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const hits = findEmoji();
   if (hits.length) { console.error('Emoji found:\n' + hits.join('\n')); process.exit(1); }
   console.log('No emoji in src, public, docs or dist.');

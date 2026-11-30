@@ -57,7 +57,8 @@ export function parseMessage(raw: string): Txn | null {
   const code = text.match(/^([A-Z0-9]{10})\s+Confirmed/)?.[1];
   if (!code) return null;
   const t = when(text.match(new RegExp(DATE, 'i')));
-  const balance = money(text.match(new RegExp(String.raw`balance is\s+${AMT}`, 'i'))?.[1]) || undefined;
+  const bm = text.match(new RegExp(String.raw`(?:M-?PESA\s+)?balance is\s+${AMT}`, 'i')) ?? text.match(new RegExp(String.raw`balance is\s+${AMT}`, 'i'));
+  const balance = bm ? money(bm[1]) : undefined;
   const fee = money(text.match(new RegExp(String.raw`(?:Transaction cost|cost),?\s+${AMT}`, 'i'))?.[1]);
   const base = { code, raw, balance, fee, ...t };
 
@@ -80,7 +81,8 @@ export function parseMessage(raw: string): Txn | null {
 function parseGeneric(text: string, base: { code: string; raw: string; balance?: number; fee: number; date?: string; time?: string }): Txn | null {
   let m: RegExpMatchArray | null;
   if (/reversal|reversed/i.test(text)) {
-    m = text.match(new RegExp(AMT, 'i'));
+    const revText = text.replace(new RegExp(String.raw`balance is(?:\s+now)?\s+${AMT}`, 'gi'), '');
+    m = revText.match(new RegExp(AMT, 'i'));
     return { ...base, kind: 'reversal', amount: money(m?.[1]), direction: 'in', party: '' };
   }
   if ((m = text.match(new RegExp(String.raw`You have received\s+${AMT}\s+from\s+(.+?)\s+${DATE}`, 'i')))) {
