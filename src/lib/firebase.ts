@@ -70,7 +70,7 @@ export function cloudReady(maxWaitMs?: number): Promise<boolean> {
   const full = cloudGate();
   if (!maxWaitMs) return full;
   // Callers that must stay snappy (Build) stop waiting after maxWaitMs and use rules this time; the check keeps running.
-  return Promise.race([full, new Promise<boolean>((res) => setTimeout(() => { gateWhy = 'connecting'; res(false); }, maxWaitMs))]);
+  return new Promise<boolean>((res) => { const t = setTimeout(() => { gateWhy = 'connecting'; res(false); }, maxWaitMs); full.then((v) => { clearTimeout(t); res(v); }, () => { clearTimeout(t); res(false); }); });
 }
 function cloudGate(): Promise<boolean> {
   if (!configured) return Promise.resolve(true);

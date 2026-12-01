@@ -306,6 +306,7 @@ async function busy(btn: HTMLButtonElement, fn: () => Promise<void>, label?: str
 function dialog(html: string): Promise<string> {
   const d = $<HTMLDialogElement>('#dlg');
   $('#dlgBody').innerHTML = html;
+  if (d.open) d.close();
   return new Promise((res) => {
     d.onclose = () => res(d.returnValue || 'cancel');
     d.returnValue = '';
@@ -444,6 +445,7 @@ function setRequester(id: RequesterId) {
     custom: 'For example: 3 months of regular income',
   };
   $<HTMLInputElement>('#req').placeholder = reqPlaceholders[id];
+  rebuildIfShown();
 }
 
 /** Mask a counterparty for the on-screen picker: first word and initials ("SAMUEL N."). Shown only on this device. */
@@ -503,6 +505,7 @@ function loadText(text: string, label: string) {
   $('#loaded').className = `loaded ${t.length ? 'ok' : 'warn'}`;
   renderIncOpts(t);
   renderRentPick();
+  updateSticky();
 }
 
 async function readPdf(file: File, password?: string) {
@@ -643,6 +646,7 @@ async function build(quiet = false) {
   await refreshDraft();
   renderLog(); renderLedger(); renderKept();
   resetCover();
+  updateSticky();
   diagRedraw?.();
   if (!quiet) $('#results').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
 }
@@ -749,8 +753,9 @@ function renderProof() {
   const s = document.querySelector<HTMLButtonElement>('#seal');
   if (s) s.onclick = () => busy(s, seal);
   const u = document.querySelector<HTMLButtonElement>('#unseal');
-  if (u) u.onclick = () => { sealed = false; $('#shareCard').hidden = true; renderProof(); resetCover(); };
+  if (u) u.onclick = () => { sealed = false; $('#shareCard').hidden = true; renderProof(); resetCover(); updateSticky(); };
   if (sealed) void renderQr();
+  updateSticky();
 }
 
 async function seal() {
@@ -1180,7 +1185,7 @@ async function showRecipient(code: string) {
   </section>`;
   if (r.ok && online()) {
     const rec = await lookupProof(r.hash!);
-    const line = document.querySelector('#regLine');
+    const line = document.querySelector('#recipient #regLine');
     if (line) line.innerHTML = rec ? `${icon('check')} Registered as issued on ${esc(rec.issued)}` : rec === null ? `${icon('alert')} Not found in the TunzaSiri registry` : `${icon('alert')} Registry offline (local hash verified)`;
   }
 }
@@ -1250,11 +1255,12 @@ function wire() {
     $<HTMLTextAreaElement>('#sms').value = '';
     txns = []; all = []; holder = { source: 'none' }; checked = []; ids = [];
     chain = { checked: 0, breaks: [] }; rentParties = new Set(); pickCache = undefined; coverText = '';
-    proof = undefined; sealed = false; pendingPdf = undefined;
+    proof = undefined; sealed = false; pendingPdf = undefined; layoutStats = undefined;
     $('#pwRow').hidden = true; $<HTMLInputElement>('#pdfPw').value = '';
     $('#incOpts').hidden = true; $('#incOpts').innerHTML = '';
     $('#rentPick').hidden = true; $('#rentPick').innerHTML = '';
-    $('#results').hidden = true; $('#loaded').textContent = ''; $('#parsed').textContent = '';
+    $('#results').hidden = true; $('#shareCard').hidden = true; $('#loaded').textContent = ''; $('#parsed').textContent = '';
+    resetCover(); updateSticky();
   };
   $<HTMLTextAreaElement>('#sms').addEventListener('input', debounce(() => loadText($<HTMLTextAreaElement>('#sms').value, 'Pasted text'), 400));
   $<HTMLInputElement>('#pdf').onchange = (e) => { const f = (e.target as HTMLInputElement).files?.[0]; (e.target as HTMLInputElement).value = ''; if (f) void readPdf(f); };
@@ -1265,6 +1271,8 @@ function wire() {
   ['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, () => drop.classList.remove('over')));
   drop.addEventListener('drop', (e) => { e.preventDefault(); const f = (e as DragEvent).dataTransfer?.files?.[0]; if (f) void readPdf(f); });
   $$<HTMLInputElement>('input[name=rentMode]').forEach((r) => (r.onchange = () => { rentMode = r.value as RentMode; renderRentPick(); rebuildIfShown(); }));
+  $<HTMLInputElement>('#rent').onchange = () => { renderRentPick(); rebuildIfShown(); };
+  $<HTMLInputElement>('#loan').onchange = rebuildIfShown;
   $<HTMLSelectElement>('#incomeLabel').onchange = rebuildIfShown;
   $<HTMLInputElement>('#incomeDeclared').onchange = rebuildIfShown;
   $('#build').onclick = (e) => busy(e.currentTarget as HTMLButtonElement, () => build());
