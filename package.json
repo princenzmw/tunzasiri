@@ -8,7 +8,8 @@
     "build": "tsc && vite build && node scripts/check-emoji.mjs",
     "preview": "vite preview",
     "test": "vitest run",
-    "check:emoji": "node scripts/check-emoji.mjs"
+    "check:emoji": "node scripts/check-emoji.mjs",
+    "deploy": "firebase deploy --only hosting"
   },
   "devDependencies": {
     "@types/pngjs": "^6.0.5",
