@@ -140,7 +140,7 @@ function shell() {
       <div class="fields">
         <label class="field" id="rentF"><span>Proposed monthly rent</span><div class="affix"><i>KES</i><input type="number" inputmode="numeric" min="0" step="500" id="rent" /></div></label>
         <label class="field" id="loanF"><span>Loan amount</span><div class="affix"><i>KES</i><input type="number" inputmode="numeric" min="0" step="500" id="loan" /></div></label>
-        <label class="field" id="incF"><span>Main income <em>optional · shown as declared</em></span><select id="incomeLabel"><option value="">Not stated</option>${(Object.keys(INCOME_LABELS) as IncomeLabel[]).map((k) => `<option value="${k}">${INCOME_LABELS[k].en}</option>`).join('')}</select></label>
+        <label class="field" id="incF"><span>Main income <em>optional · declared</em></span><select id="incomeLabel"><option value="">Not stated</option>${(Object.keys(INCOME_LABELS) as IncomeLabel[]).map((k) => `<option value="${k}">${INCOME_LABELS[k].en}</option>`).join('')}</select></label>
         <label class="field" id="decF"><span>My monthly income <em>optional · declared</em></span><div class="affix"><i>KES</i><input type="number" inputmode="numeric" min="0" step="500" id="incomeDeclared" /></div></label>
         <label class="field grow"><span>What exactly did they ask for? <em>optional</em></span><input type="text" id="req" maxlength="300" autocomplete="off" placeholder="For example: 6 months of statements to confirm I can pay rent" /></label>
       </div>
@@ -437,6 +437,13 @@ function setRequester(id: RequesterId) {
   $('#rentHow').hidden = id !== 'landlord';
   $('#incF').hidden = id === 'custom';
   $('#decF').hidden = id === 'custom';
+  const reqPlaceholders: Record<RequesterId, string> = {
+    landlord: 'For example: 6 months of statements to confirm I can pay rent',
+    lender: 'For example: 6 months of statements for a SACCO loan',
+    employer: 'For example: 3 months of income history for HR',
+    custom: 'For example: 3 months of regular income',
+  };
+  $<HTMLInputElement>('#req').placeholder = reqPlaceholders[id];
 }
 
 /** Mask a counterparty for the on-screen picker: first word and initials ("SAMUEL N."). Shown only on this device. */
