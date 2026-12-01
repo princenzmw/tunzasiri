@@ -257,7 +257,7 @@ function shell() {
     <textarea id="vin" class="short" spellcheck="false" placeholder="https://tunzasiri.web.app/#v=…   or   {&quot;proof&quot;: …}"></textarea>
     <div class="row">
       <button class="btn" id="vbtn">${icon('shield')}<span>Check proof</span></button>
-      <label class="btn ghost filebtn">${icon('file')}<span>Load proof file</span><input type="file" id="vfile" accept=".json,application/json,.pdf,application/pdf" /></label>
+      <label class="btn ghost filebtn">${icon('file')}<span>Load proof file (.json)</span><input type="file" id="vfile" accept=".json,application/json" /></label>
     </div>
     <div id="vout" role="status" aria-live="polite"></div>
   </section>
