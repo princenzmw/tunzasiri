@@ -180,7 +180,7 @@ function wrapSession(s: any): any {
  * again, and time it for the diagnostics panel. Falls back to create() if cloning is not possible.
  */
 const sessionProvider = {
-  availability: (o?: unknown) => (self as any).LanguageModel.availability(o),
+  availability: (o?: unknown) => (self as any).LanguageModel.availability(o ?? BASE_OPTS),
   params: () => (self as any).LanguageModel.params?.(),
   async create(o?: unknown) {
     const LM = (self as any).LanguageModel;
@@ -287,7 +287,7 @@ export function sourceOf(reported: unknown, mode: InferenceMode | undefined = ro
 export async function onDeviceStatus(): Promise<string> {
   const LM = (self as any).LanguageModel;
   if (!LM) return 'unsupported';
-  try { return await LM.availability(); } catch { return 'unavailable'; }
+  try { return await LM.availability(BASE_OPTS).catch(() => LM.availability()); } catch { return 'unavailable'; }
 }
 
 /**
@@ -307,7 +307,7 @@ export async function downloadNano(flags: Flags, onProgress: (p: number) => void
       downloadModel = getGenerativeModel(ai, { mode: InferenceMode.PREFER_ON_DEVICE as any, inCloudParams: { model: flags.cloud_model } });
     }
     await downloadModel.initializeDeviceModel(onProgress);
-    return await LM.availability();
+    return await LM.availability(BASE_OPTS).catch(() => LM.availability());
   } catch (e) { why(e); return 'unavailable'; }
 }
 
