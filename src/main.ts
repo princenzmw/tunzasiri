@@ -86,9 +86,9 @@ const BADGE = {
   verified: ['Verified', 'ok'], no_figures: ['Verified', 'ok'], mismatch: ['Corrected', 'warn'],
   leak: ['Identifier removed', 'bad'], unconfirmed: ['Unconfirmed', 'bad'], declared: ['Declared by me', 'declared'],
 } as const;
-const PRESET_IC: Record<RequesterId, string> = { landlord: 'home', lender: 'bank', employer: 'briefcase', custom: 'sparkle' };
+const PRESET_IC: Record<RequesterId, string> = { landlord: 'home', lender: 'bank', employer: 'briefcase', custom: 'user' };
 const MODES: { id: Mode; label: string; sub: string; ic: string }[] = [
-  { id: 'auto', label: 'Auto Hybrid', sub: 'Gemini Nano when ready, otherwise cloud assist with fact names only', ic: 'wand' },
+  { id: 'auto', label: 'Auto Hybrid', sub: 'Gemini Nano when ready, otherwise cloud assist with fact names only', ic: 'layers' },
   { id: 'device', label: 'On-Device Only', sub: 'Gemini Nano or built-in rules. Nothing leaves this device', ic: 'chip' },
   { id: 'rules', label: 'Offline Rules', sub: 'No AI and no network requests', ic: 'ruler' },
 ];
@@ -112,7 +112,7 @@ function shell() {
   <div id="builder">
   <section class="hero">
     <div class="hero-copy">
-      <p class="eyebrow">Private by design · Built for M-Pesa</p>
+      <p class="eyebrow">M-Pesa statements · Verified in your browser</p>
       <h1>Share the proof,<br /><em>not your whole statement.</em></h1>
       <p class="lede">Landlords, lenders and employers ask for months of M-Pesa history, exposing everyone you pay. TunzaSiri reads your statement inside this browser tab and turns it into a short proof with only the facts they need. They scan it, and their phone re-checks every figure.</p>
       <div class="cta">
@@ -221,7 +221,7 @@ function shell() {
       <div class="card" id="coverCard">
         <div class="section-head"><h2>Cover note</h2>
           <div class="inline"><label for="lang" class="sr">Language</label><select id="lang"><option value="en">English</option><option value="sw">Kiswahili</option></select>
-          <button class="btn" id="cover">${icon('wand')}<span>Draft note</span></button></div>
+          <button class="btn" id="cover">${icon('pen')}<span>Draft note</span></button></div>
         </div>
         <p class="hint">In English, AI writes the polite wording and your device fills in the verified facts, so the model never sees them. Kiswahili notes use wording written by people.</p>
         <details class="tech"><summary>How the note is built</summary><p class="hint">The model writes around three placeholders: <code>{PERIOD}</code>, <code>{CLAIMS_BULLETS}</code> and <code>{PROOF_ID}</code>. Your device swaps in the sealed facts and checks that every figure in the note matches the proof.</p></details>
@@ -708,7 +708,7 @@ function renderProof() {
       ${sealed ? `<span class="tick" aria-hidden="true">${icon('check')}</span>` : '<span class="box" aria-hidden="true"></span>'}
       <span class="fact-txt" id="fx-${d.id}"><small>${esc(d.label)}${locked && !sealed ? ' · always included' : ''}</small>
       <span class="val">${esc(c?.final ?? v.display)}</span>
-      ${reason && on && !sealed ? `<span class="why">${icon('wand')} ${esc(reason)}</span>` : ''}</span>
+      ${reason && on && !sealed ? `<span class="why">${icon('info')} ${esc(reason)}</span>` : ''}</span>
       ${on && badge ? `<span class="badge ${badge[1]}">${badge[0]}</span>` : ''}
     </label></li>`;
   };
@@ -723,7 +723,7 @@ function renderProof() {
         <div><b>${bk === 'unread' ? 'Financial summary · partly read' : warned ? 'Financial summary · integrity warning' : 'Verified financial summary'}</b><small>For ${esc(proof.requester.label)} · issued ${proof.issued}</small></div></div>
       <span class="stamp ${warned ? 'bad' : sealed ? 'ok' : ''}">${bk === 'unread' ? 'Partly read' : warned ? 'Warning' : sealed ? 'Sealed' : 'Draft'}</span>
     </header>
-    ${why.shared && !sealed ? `<p class="why why-all">${icon('wand')} <span><b>Why these:</b> ${esc(why.shared)}</span></p>` : ''}
+    ${why.shared && !sealed ? `<p class="why why-all">${icon('info')} <span><b>Why these:</b> ${esc(why.shared)}</span></p>` : ''}
     <ul class="facts">${rows}</ul>
     ${extra.length && !sealed ? `<p class="callout warn" role="status">${icon('alert')} <span><b>This includes more than a ${esc(preset().label.toLowerCase())} usually needs</b> (${extra.length} extra fact${extra.length > 1 ? 's' : ''}). Share only what they asked for.</span></p>` : ''}
     <p class="withheld"><b>Deliberately not shared:</b> ${withheldLabels(withheld, selected, all.map((c) => c.id)).map(esc).join(' · ')}</p>
@@ -1167,6 +1167,7 @@ function verdictHtml(r: VerifyResult, rec: Awaited<ReturnType<typeof lookupProof
 
 async function showRecipient(code: string) {
   $('#builder').hidden = true;
+  window.scrollTo(0, 0);
   const box = $('#recipient');
   box.hidden = false;
   box.innerHTML = `<section class="card recipient"><div class="verdict pending"><span class="v-ic spin"></span><div><b>Checking proof…</b></div></div></section>`;
@@ -1186,6 +1187,7 @@ async function showRecipient(code: string) {
 
 async function showIdOnly(h: string) {
   $('#builder').hidden = true;
+  window.scrollTo(0, 0);
   const box = $('#recipient'); box.hidden = false;
   const rec = /^[0-9a-f]{64}$/.test(h) && online() ? await lookupProof(h) : undefined;
   box.innerHTML = `<section class="card recipient"><p class="eyebrow">TunzaSiri proof check</p>
@@ -1360,27 +1362,10 @@ async function heroPreview() {
       ${rest > 0 ? `<p class="mp-more">and ${rest} more verified fact${rest > 1 ? 's' : ''}</p>` : ''}
       <footer class="mp-foot"><div><small>Proof ID</small><b class="mono">${shortHash(h)}</b></div>
         <a class="btn" href="${esc(url)}" target="_blank" rel="noopener">${icon('eye')}<span>See what they see</span></a></footer>`;
-    tickNumbers(box);
   } catch { box.closest('figure')!.hidden = true; }
   box.removeAttribute('aria-busy');
 }
 
-/** Count figures up to their real value once (a number ticker). The final text is always the exact figure. */
-function tickNumbers(root: HTMLElement) {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  root.querySelectorAll<HTMLElement>('.mp-facts span').forEach((el) => {
-    el.innerHTML = el.innerHTML.replace(/(KES )(\d{1,3}(?:,\d{3})+)|(\d+)(%)/g, (m, k, a, p, pc) => `<span class="num-tick" data-to="${(a ?? p).replace(/,/g, '')}" data-pre="${k ?? ''}" data-suf="${pc ?? ''}" data-sep="${a ? 1 : 0}">${m}</span>`);
-  });
-  const nums = [...root.querySelectorAll<HTMLElement>('.num-tick')];
-  const t0 = performance.now(), dur = 1100;
-  const fmt = (el: HTMLElement, v: number) => `${el.dataset.pre}${el.dataset.sep === '1' ? v.toLocaleString('en-US') : v}${el.dataset.suf}`;
-  const step = (now: number) => {
-    const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
-    nums.forEach((el) => { const to = Number(el.dataset.to); el.textContent = fmt(el, k < 1 ? Math.round(to * e / (to >= 1000 ? 100 : 1)) * (to >= 1000 ? 100 : 1) : to); });
-    if (k < 1) requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
-}
 
 function radioKeys(e: KeyboardEvent, sel: string, act: (b: HTMLElement) => void) {
   const items = $$(sel); const i = items.indexOf(document.activeElement as HTMLElement);
