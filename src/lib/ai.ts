@@ -73,13 +73,13 @@ const CLAIM_IDS = CLAIMS.map((c) => c.id);
 const pickSchema = {
   type: 'object', required: ['claims', 'withheld'],
   properties: {
-    claims: { type: 'array', items: { type: 'object', required: ['id', 'reason'], properties: { id: { type: 'string', enum: CLAIM_IDS }, reason: { type: 'string' } } } },
+    claims: { type: 'array', items: { type: 'string', enum: CLAIM_IDS } },
     withheld: { type: 'array', items: { type: 'string' } },
   },
 };
 const pickCloudSchema = (Schema: NonNullable<ReturnType<typeof sdk>>['Schema']) => Schema.object({
   properties: {
-    claims: Schema.array({ items: Schema.object({ properties: { id: Schema.enumString({ enum: CLAIM_IDS }), reason: Schema.string() } }) }),
+    claims: Schema.array({ items: Schema.enumString({ enum: CLAIM_IDS }) }),
     withheld: Schema.array({ items: Schema.string() }),
   },
 });
@@ -408,17 +408,15 @@ export function withCore(picked: ClaimId[], core: ClaimId[], available: Iterable
 const cleanText = (s: string) => (extractNumbers(s).length ? '' : String(s).replace(/[<>]/g, '').trim().slice(0, 140));
 
 export function pickPrompt(p: ReturnType<typeof pickPayload>): string {
-  // Kept short on purpose: Gemini Nano reads every token on the device, and a short prompt plus a short JSON answer
-  // is what keeps fact picking fast on integrated-GPU laptops.
-  return `Pick the facts this requester needs instead of a full mobile-money statement: all Typical facts, plus only what Request adds. You see fact names only, never amounts. Write no numbers.
+  // Kept short on purpose: Gemini Nano reads every token on the device, and a short prompt plus a compact ID-array
+  // answer is what keeps fact picking fast on integrated-GPU laptops.
+  return `Pick the fact IDs this requester needs instead of a full statement: ALWAYS include every Typical fact, plus only what Request adds. No numbers.
 Requester: ${p.requester}
 Request: ${p.request || '(none)'}
 Typical: ${p.typical.join(', ') || 'period, avg_income'}
 Facts:
-${p.availableFacts.map((f) => `${f.id}: ${f.label} (${f.describe})`).join('\n')}
-Rules: ALWAYS include every Typical fact (that is what this requester needs to decide). Add an extra fact only if Request clearly needs it. Never pick everything.
-Each reason: max 6 words. withheld: exactly 3 items left out, 1-3 words each.
-JSON only.`;
+${p.availableFacts.map((f) => `${f.id}: ${f.label} — ${f.describe}`).join('\n')}
+withheld: 3 short items left out (1-3 words each). JSON only: {"claims":["id"],"withheld":["item"]}.`;
 }
 
 /** Choose the facts this requester needs. Sentences are NOT written by the model: the device uses deterministic wording. */
@@ -435,8 +433,8 @@ export async function pickClaims(i: PickInput, onProgress?: (chars: number) => v
     if (onDeviceRoute() && warmState === 'warming' && warmP) await withTimeout(warmP, b.first).catch(() => undefined);
     const model = pickerModel;
     const { text, reported } = await drainStream(() => model.generateContentStream(prompt) as unknown as Promise<StreamResult>, c, budgetFor(), (t) => onProgress?.(t.length));
-    const parsed = JSON.parse(text) as { claims?: { id: ClaimId; reason?: string }[]; withheld?: string[] };
-    const raw = (parsed.claims ?? []).map((x) => ({ id: x.id, sentence: '', reason: cleanText(x.reason ?? '') }));
+    const parsed = JSON.parse(text) as { claims?: (ClaimId | { id: ClaimId; reason?: string })[]; withheld?: string[] };
+    const raw = (parsed.claims ?? []).map((x) => typeof x === 'string' ? { id: x, sentence: '', reason: '' } : { id: x.id, sentence: '', reason: cleanText(x.reason ?? '') });
     const minimized = minimizeSelection(raw, i.typical, i.request, i.facts, (parsed.withheld ?? []).map(cleanText).filter(Boolean));
     if (!minimized.claims.length) throw new Error('model picked no known fact');
     const source = sourceOf(reported);
