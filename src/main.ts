@@ -578,8 +578,9 @@ async function build(quiet = false) {
   reasons = new Map(); withheld = []; pickNote = ''; coreNote = '';
   let picked: ClaimId[] | undefined;
 
-  if (mode !== 'rules' && configured) await loadSdk().catch(() => undefined);
-  const r = mode === 'rules' ? undefined : route();
+  const needsAIPick = requester === 'custom' || Boolean(req);
+  if (needsAIPick && mode !== 'rules' && configured) await loadSdk().catch(() => undefined);
+  const r = needsAIPick && mode !== 'rules' ? route() : undefined;
   if (r !== undefined && configured) {
     const input: PickInput = { requester: preset().label, request: req, facts: aiFacts, typical: aiTypical, sendRequest: requester === 'custom' };
     let allowRequest = true;
@@ -629,7 +630,7 @@ async function build(quiet = false) {
       ledger.push({ step: 'Choose facts', source: 'rules', ms: lastAttemptMs, bytes: 0, attempted, note: lastAIError ? `AI unavailable (${lastAIError}), used rules` : 'used rules' });
     }
   } else {
-    ledger.push({ step: 'Choose facts', source: 'rules', ms: 0, bytes: 0, note: mode === 'rules' ? 'Offline mode' : 'No on-device AI' });
+    ledger.push({ step: 'Choose facts', source: 'rules', ms: 0, bytes: 0, note: !needsAIPick ? 'Preset facts (no custom request)' : mode === 'rules' ? 'Offline mode' : 'No on-device AI' });
   }
   if (!picked) {
     picked = requester === 'custom' ? rulesPick(req, ctx.rentKES) : aiTypical;
